@@ -970,6 +970,7 @@ class MicroscopeApp:
         self.root = root
         root.title("LS-Demo Virtual Microscope")
         root.geometry("1360x860")
+        root.resizable(True, True)
         root.configure(bg=BG)
         root.minsize(1100, 720)
 
@@ -2006,6 +2007,8 @@ class CaptureWindow(ctk.CTkToplevel):
         super().__init__(master)
         self.title(f"Capture — {label}")
         self.geometry("860x620")
+        self.minsize(480, 380)
+        self.resizable(True, True)
         self.configure(bg=BG)
         self.st = dict(state)
         self.kind = payload[0]
@@ -2082,6 +2085,8 @@ class SimpleCaptures(ctk.CTkToplevel):
         self.app = app
         self.title("Captured Images")
         self.geometry("460x420")
+        self.minsize(340, 300)
+        self.resizable(True, True)
         self.configure(bg=BG)
         tk.Label(self, text="Captured Images", bg=BG, fg=FG,
                  font=F_DISPLAY).pack(pady=(14, 6))
