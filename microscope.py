@@ -68,15 +68,15 @@ def gen_slides():
     # --- 1. Blood smear -------------------------------------------------
     rng = random.Random(11)
     sh = []
-    for _ in range(850):
+    for _ in range(2600):
         sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
-                       z=rng.betavariate(2, 2), kind="rbc", r=rng.uniform(3.2, 4.6),
+                       z=rng.betavariate(2, 2), kind="rbc", r=rng.uniform(3.5, 5.2),
                        c=rng.choice(("#d98a94", "#cf7f8a", "#e09aa4"))))
-    for _ in range(14):
+    for _ in range(30):
         sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
                        z=rng.uniform(0.3, 0.9), kind="wbc", r=rng.uniform(6.5, 8.5),
                        c="#e8eef5"))
-    for _ in range(160):
+    for _ in range(420):
         sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
                        z=rng.uniform(0, 1), kind="plt", r=rng.uniform(0.8, 1.6),
                        c="#8a5aa8"))
@@ -86,7 +86,7 @@ def gen_slides():
     # --- 2. Elodea leaf --------------------------------------------------
     rng = random.Random(23)
     sh = []
-    cell_w, cell_h = 95.0, 42.0
+    cell_w, cell_h = 260.0, 190.0
     cols = int(WORLD_W / cell_w)
     rows = int(WORLD_H / cell_h)
     for iy in range(rows + 1):
@@ -119,47 +119,70 @@ def gen_slides():
     # --- 4. Pond water ----------------------------------------------------
     rng = random.Random(51)
     sh = []
-    for _ in range(40):
+    for _ in range(180):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.1, 0.9), kind="debris",
-                       pts=_blob(rng, 7, 8, 22), c="#9aa4a8"))
-    for _ in range(26):
+                       r=15.0, pts=_blob(rng, 7, 8, 22), c="#9aa4a8"))
+    for _ in range(70):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         ln = rng.uniform(300, 700)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.2, 0.8), kind="algae",
                        pts=_strand(rng, x - ln / 2, y, ln), c="#4a8a3a"))
-    for _ in range(7):
+    for _ in range(20):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.4, 0.8), kind="para",
                        rx=rng.uniform(90, 150), ry=rng.uniform(28, 45),
                        a=rng.uniform(0, math.pi), c="#cfe0d8"))
-    for _ in range(6):
+    for _ in range(18):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.3, 0.8), kind="amoeba",
-                       pts=_blob(rng, 13, 25, 55), c="#bcd0c0"))
-    for _ in range(5):
+                       r=55.0, pts=_blob(rng, 13, 25, 55), c="#bcd0c0"))
+    for _ in range(14):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.4, 0.8), kind="euglena",
                        rx=rng.uniform(60, 90), ry=rng.uniform(18, 28),
                        a=rng.uniform(0, math.pi), c="#7ab86a"))
+    for _ in range(320):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        a = rng.uniform(0, math.pi)
+        ln = rng.uniform(4, 9)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="bact",
+                       x2=x + math.cos(a) * ln, y2=y + math.sin(a) * ln,
+                       r=rng.uniform(1.2, 1.8),
+                       c=rng.choice(("#5a9a4a", "#6aa84a", "#4a8a6a"))))
     slides.append(("Pond Water", "Unstained, live",
                    "Protozoa (Paramecium, Amoeba, Euglena), algae and debris.", sh))
 
     # --- 5. Gram stain ----------------------------------------------------
     rng = random.Random(67)
     sh = []
-    for _ in range(620):
-        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
-        if rng.random() < 0.7:
+    # microcolonies: clusters of rods around random centers
+    centers = [(rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H))
+               for _ in range(46)]
+    for cx, cy in centers:
+        n = rng.randint(18, 42)
+        for _ in range(n):
+            x = clamp(cx + rng.gauss(0, 130), 0, WORLD_W)
+            y = clamp(cy + rng.gauss(0, 130), 0, WORLD_H)
             a = rng.uniform(0, math.pi)
-            ln = rng.uniform(2.5, 5.0)
+            ln = rng.uniform(7, 15)
             sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="bact",
                            x2=x + math.cos(a) * ln, y2=y + math.sin(a) * ln,
-                           r=rng.uniform(0.7, 1.1),
+                           r=rng.uniform(1.8, 2.8),
                            c=rng.choice(("#8e6bbf", "#7a5aa8", "#a080c8"))))
-        else:
-            sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="coccus",
-                           r=rng.uniform(0.8, 1.4), c="#8e6bbf"))
+    # scattered background flora
+    for _ in range(500):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        a = rng.uniform(0, math.pi)
+        ln = rng.uniform(7, 15)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="bact",
+                       x2=x + math.cos(a) * ln, y2=y + math.sin(a) * ln,
+                       r=rng.uniform(1.8, 2.8),
+                       c=rng.choice(("#8e6bbf", "#a080c8"))))
+    for _ in range(350):
+        sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
+                       z=rng.uniform(0, 1), kind="coccus",
+                       r=rng.uniform(1.6, 2.6), c="#8e6bbf"))
     slides.append(("Gram Stain", "Crystal violet / safranin",
                    "Bacterial rods and cocci — purple = Gram-positive.", sh))
 
