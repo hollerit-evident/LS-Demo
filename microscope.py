@@ -391,10 +391,10 @@ def draw_scan(cv, st, img, zoom=1.0, ui=False):
         cv.create_line(bx, by - 4, bx, by + 4, fill="#e8f0ea", width=2)
         cv.create_line(bx + bw, by - 4, bx + bw, by + 4, fill="#e8f0ea", width=2)
         cv.create_text(bx + bw / 2, by - 10, text=f"{length} µm",
-                       fill="#9fd8c0", font=("Segoe UI", 8))
+                       fill="#9fd8c0", font=F_MICRO)
         if st["mag"] == 100:
             cv.create_text(10, 16, anchor="nw", text="100x — digital zoom",
-                           fill="#d8a05a", font=("Segoe UI", 9, "bold"))
+                           fill="#d8a05a", font=F_MED)
 
 
 # ---------------------------------------------------------------- rendering
@@ -653,11 +653,11 @@ def draw_scene(cv, st, shapes, zoom=1.0, ui=False, bg=None, vw=None, vh=None):
         cv.create_line(bx, by - 4, bx, by + 4, fill="#e8f0ea", width=2)
         cv.create_line(bx + bw, by - 4, bx + bw, by + 4, fill="#e8f0ea", width=2)
         cv.create_text(bx + bw / 2, by - 10, text=f"{length} µm",
-                       fill="#9fd8c0", font=("Segoe UI", 8))
+                       fill="#9fd8c0", font=F_MICRO)
         if oil:
             cv.create_text(10, 16, anchor="nw",
                            text="100x OIL — add immersion oil",
-                           fill="#d8a05a", font=("Segoe UI", 9, "bold"))
+                           fill="#d8a05a", font=F_MED)
 
 
 def _rng_shape(seed):
@@ -718,15 +718,36 @@ def _load_logo(filename, target_w):
 
 # ---------------------------------------------------------------- widgets
 
-BG = "#14171d"
-PANEL = "#1b1f27"
-EDGE = "#2a2f3a"
-FG = "#d7dde6"
-DIM = "#8a93a3"
-ACCENT = "#3fd8b8"
-ACCENT_DIM = "#1f5a4a"
-AMBER = "#e8b45a"
-RED = "#e05a5a"
+BG = "#10141b"          # window background (dark gray, not pure black)
+PANEL = "#171c26"       # sidebar surfaces
+ELEV = "#1f2632"        # raised surfaces
+EDGE = "#2b3442"        # separators / hairlines
+FG = "#edf1f7"          # primary label
+DIM = "#98a2b3"         # secondary label (>=4.5:1 on PANEL)
+FAINT = "#5f6a7d"       # tertiary / disabled
+ACCENT = "#3d8bff"      # single interactive accent (system blue)
+ACCENT_DIM = "#1d3d66"  # accent fill for buttons
+ACCENT_HOVER = "#2a63b8"
+AMBER = "#e8b45a"       # lamp state only
+RED = "#ff453a"         # destructive / stop only
+HDR = "#0c0f15"         # header / status chrome
+BTN = "#242c3b"         # inactive button fill
+BTN2 = "#1f2735"        # quiet button fill
+BTN3 = "#1b2331"        # extended-grid fill
+FIELD = "#12151b"       # inputs / listboxes
+ON_ACCENT = "#04121f"   # text on accent fills
+VIEW_BG = "#05070a"     # instrument display stays near-black
+
+# type scale (two families: Segoe UI text, Consolas tabular numerals)
+F_DISPLAY = ("Segoe UI", 15, "bold")
+F_TITLE = ("Segoe UI", 11, "bold")
+F_HEAD = ("Segoe UI", 10, "bold")
+F_BODY = ("Segoe UI", 10)
+F_CAP = ("Segoe UI", 9)
+F_MICRO = ("Segoe UI", 8)
+F_SMALL = ("Segoe UI", 8, "bold")
+F_MED = ("Segoe UI", 9, "bold")
+F_MONO = ("Consolas", 9)
 
 
 class SliderCtl(tk.Frame):
@@ -739,7 +760,7 @@ class SliderCtl(tk.Frame):
         self._pct = pct_max * 0.5
         self._guard = False
         tk.Label(self, text=label, bg=BG, fg=DIM,
-                 font=("Segoe UI", 8, "bold")).pack()
+                 font=F_SMALL).pack()
         self.var = tk.DoubleVar(value=self._pct)
         tk.Scale(self, from_=0, to=pct_max, variable=self.var,
                  orient="horizontal", length=length, showvalue=False,
@@ -748,7 +769,7 @@ class SliderCtl(tk.Frame):
                  activebackground=ACCENT, command=self._on_scale,
                  resolution=0.5).pack(pady=2)
         self.val = tk.Label(self, text=f"{self._pct:.0f}%", bg=BG,
-                            fg=ACCENT, font=("Segoe UI", 9, "bold"),
+                            fg=ACCENT, font=F_MED,
                             cursor="xterm")
         self.val.pack()
         self.val.bind("<Button-1>", self._edit)
@@ -775,8 +796,8 @@ class SliderCtl(tk.Frame):
         if self._entry is not None:
             return
         self.val.pack_forget()
-        ent = tk.Entry(self, width=6, font=("Segoe UI", 9, "bold"),
-                       bg="#12151b", fg=ACCENT, justify="center",
+        ent = tk.Entry(self, width=6, font=F_MED,
+                       bg=FIELD, fg=ACCENT, justify="center",
                        bd=1, relief="solid")
         ent.insert(0, f"{self._pct:.0f}")
         ent.select_range(0, "end")
@@ -858,36 +879,40 @@ class MicroscopeApp:
 
     def _build(self):
         r = self.root
-        # header
-        hdr = tk.Frame(r, bg="#0d0f14", height=46)
+        # header — chrome recedes, live state stays readable at a glance
+        hdr = tk.Frame(r, bg=HDR, height=52)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
         if self.img_logo:
-            tk.Label(hdr, image=self.img_logo, bg="#0d0f14").pack(
-                side="left", padx=(14, 8))
+            tk.Label(hdr, image=self.img_logo, bg=HDR).pack(
+                side="left", padx=(16, 10))
         else:
-            tk.Label(hdr, text="LS-DEMO", bg="#0d0f14", fg=ACCENT,
-                     font=("Segoe UI", 13, "bold")).pack(side="left", padx=14)
-        tk.Label(hdr, text="Virtual Microscope", bg="#0d0f14", fg=DIM,
-                 font=("Segoe UI", 10)).pack(side="left")
+            tk.Label(hdr, text="LS-Demo", bg=HDR, fg=ACCENT,
+                     font=F_DISPLAY).pack(side="left", padx=16)
+        tk.Label(hdr, text="Virtual Microscope", bg=HDR, fg=FG,
+                 font=F_HEAD).pack(side="left")
         self.led_power = self._led(hdr, ACCENT)
         self.led_lamp = self._led(hdr, AMBER)
-        self.mag_label = tk.Label(hdr, text="", bg="#0d0f14", fg=FG,
-                                  font=("Segoe UI", 10, "bold"))
-        self.mag_label.pack(side="right", padx=14)
-        # UI mode switch
-        modef = tk.Frame(hdr, bg="#0d0f14")
-        modef.pack(side="right", padx=10)
-        self.btn_simple = tk.Button(modef, text="SIMPLE", width=8, bd=0,
-                                    font=("Segoe UI", 9, "bold"),
-                                    bg=ACCENT_DIM, fg="#eafff8",
+        # live state readout — tabular numerals per HIG
+        self.state_lbl = tk.Label(hdr, text="", bg=HDR, fg=DIM,
+                                  font=F_MONO)
+        self.state_lbl.pack(side="right", padx=(0, 14))
+        self.mag_label = tk.Label(hdr, text="", bg=HDR, fg=FG,
+                                  font=F_HEAD)
+        self.mag_label.pack(side="right", padx=(0, 10))
+        # segmented SIMPLE/PRO mode switch
+        modef = tk.Frame(hdr, bg=HDR)
+        modef.pack(side="right", padx=(0, 16))
+        self.btn_simple = tk.Button(modef, text="Simple", width=8, bd=0,
+                                    font=F_HEAD, bg=BTN, fg=FG,
+                                    activebackground=ACCENT_HOVER,
                                     command=lambda: self._set_ui("simple"))
-        self.btn_pro = tk.Button(modef, text="PRO", width=6, bd=0,
-                                 font=("Segoe UI", 9, "bold"),
-                                 bg="#2a3140", fg=FG,
+        self.btn_pro = tk.Button(modef, text="Pro", width=6, bd=0,
+                                 font=F_HEAD, bg=BTN, fg=FG,
+                                 activebackground=ACCENT_HOVER,
                                  command=lambda: self._set_ui("pro"))
-        self.btn_simple.pack(side="left", padx=2)
-        self.btn_pro.pack(side="left", padx=2)
+        self.btn_simple.pack(side="left")
+        self.btn_pro.pack(side="left", padx=(4, 0))
 
         body = tk.Frame(r, bg=BG)
         body.pack(fill="both", expand=True)
@@ -897,12 +922,12 @@ class MicroscopeApp:
         left = self.left
         left.pack(side="left", fill="y", padx=(10, 0), pady=10)
         left.pack_propagate(False)
-        self._section(left, "SCAN SLIDES")
-        self.slide_list = tk.Listbox(left, bg="#12151b", fg=FG,
+        self._section(left, "Scan Slides")
+        self.slide_list = tk.Listbox(left, bg=FIELD, fg=FG,
                                      selectbackground=ACCENT_DIM,
-                                     selectforeground="#eafff8",
+                                     selectforeground="#eaf2fb",
                                      highlightthickness=0, bd=0,
-                                     font=("Segoe UI", 10), activestyle="none")
+                                     font=F_BODY, activestyle="none")
         self._sep_idx = -1
         for name, stain, *_ in self.slides:
             self.slide_list.insert("end", f"{name}  ·  {stain}")
@@ -917,12 +942,12 @@ class MicroscopeApp:
         self.slide_list.bind("<<ListboxSelect>>", self._on_slide)
 
         self.slide_info = tk.Label(left, text="", bg=PANEL, fg=DIM,
-                                   font=("Segoe UI", 9), justify="left",
+                                   font=F_CAP, justify="left",
                                    wraplength=228)
         self.slide_info.pack(fill="x", padx=10, pady=6)
 
         # minimap
-        self._section(left, "SLIDE MAP — click to move stage")
+        self._section(left, "Slide Map")
         self.mini = tk.Canvas(left, width=228, height=150, bg="#0a0c10",
                               highlightthickness=1, highlightbackground=EDGE)
         self.mini.pack(padx=8, pady=(0, 4))
@@ -932,10 +957,10 @@ class MicroscopeApp:
         stagef = tk.Frame(left, bg=PANEL)
         stagef.pack(fill="x", padx=8, pady=6)
         self.stage_lbl = tk.Label(stagef, text="Stage: --", bg=PANEL, fg=DIM,
-                                  font=("Consolas", 9))
+                                  font=F_MONO)
         self.stage_lbl.pack(side="left")
-        tk.Button(stagef, text="CENTER", bg="#2a3140", fg=FG, bd=0,
-                  font=("Segoe UI", 8, "bold"), padx=8,
+        tk.Button(stagef, text="CENTER", bg=BTN, fg=FG, bd=0,
+                  font=F_SMALL, padx=8,
                   command=self._center).pack(side="right")
 
         # pro-only extras (hidden in simple mode)
@@ -943,7 +968,7 @@ class MicroscopeApp:
         self.left_extra.pack(fill="x", pady=(0, 4))
 
         # imaging modes
-        self._section(self.left_extra, "IMAGING MODE")
+        self._section(self.left_extra, "Imaging Mode")
         modef = tk.Frame(self.left_extra, bg=PANEL)
         modef.pack(fill="x", padx=8, pady=(0, 4))
         self.mode_btns = {}
@@ -952,26 +977,26 @@ class MicroscopeApp:
                                       ("FITC", "fitc"), ("DAPI", "dapi"),
                                       ("TRITC", "tritc"))):
             b = tk.Button(modef, text=txt, width=4, bd=0,
-                          font=("Segoe UI", 8, "bold"), bg="#2a3140", fg=FG,
+                          font=F_SMALL, bg=BTN, fg=FG,
                           command=lambda mm=m: self._set_img_mode(mm))
             b.grid(row=i // 4, column=i % 4, padx=1, pady=1)
             self.mode_btns[m] = b
-        self.mode_btns["bf"].config(bg=ACCENT_DIM, fg="#eafff8")
+        self.mode_btns["bf"].config(bg=ACCENT_DIM, fg="#eaf2fb")
 
         # advanced mock controls
-        self._section(self.left_extra, "ADVANCED")
+        self._section(self.left_extra, "Advanced")
         adv = tk.Frame(self.left_extra, bg=PANEL)
         adv.pack(fill="x", padx=8, pady=(0, 4))
         for i, name in enumerate(("Z-STACK", "AUTOFOCUS", "PEAKING",
                                   "KÖHLER", "LAMP DIMMER", "TIME-LAPSE",
                                   "BATCH CAP.", "EXT. SYNC")):
             tk.Button(adv, text=name, width=9, bd=0,
-                      font=("Segoe UI", 8), bg="#232a38", fg=DIM,
+                      font=F_MICRO, bg=BTN2, fg=DIM,
                       activebackground="#2f3a4d", activeforeground=FG,
                       command=lambda n=name: self._mock(n)
                       ).grid(row=i // 4, column=i % 4, padx=1, pady=1)
 
-        self._section(self.left_extra, "EXTENDED")
+        self._section(self.left_extra, "More Tools")
         ext = tk.Frame(self.left_extra, bg=PANEL)
         ext.pack(fill="x", padx=8, pady=(0, 4))
         for i, name in enumerate(("DARKFIELD", "FLUORESCENCE", "PHASE RING",
@@ -981,7 +1006,7 @@ class MicroscopeApp:
                                   "COLOR ADJ", "SHADING CORR", "FLAT-FIELD",
                                   "DARK CORR", "MULTI-FOCUS")):
             tk.Button(ext, text=name, width=9, bd=0,
-                      font=("Segoe UI", 8), bg="#1d2531", fg="#6a7488",
+                      font=F_MICRO, bg=BTN3, fg="#6a7488",
                       activebackground="#2f3a4d", activeforeground=FG,
                       command=lambda n=name: self._mock(n)
                       ).grid(row=i // 6, column=i % 6, padx=1, pady=1)
@@ -1024,15 +1049,15 @@ class MicroscopeApp:
         tur = tk.Frame(console, bg=PANEL)
         tur.pack(side="left", fill="y", padx=12, pady=8)
         tk.Label(tur, text="OBJECTIVES", bg=PANEL, fg=DIM,
-                 font=("Segoe UI", 8)).pack()
+                 font=F_MICRO).pack()
         btnrow = tk.Frame(tur, bg=PANEL)
         btnrow.pack(pady=4)
         self.obj_btns = {}
         for m in OBJECTIVES:
             b = tk.Button(btnrow, text=f"{m}x", width=5, bd=0,
-                          font=("Segoe UI", 10, "bold"),
-                          bg="#2a3140", fg=FG, activebackground=ACCENT_DIM,
-                          activeforeground="#eafff8",
+                          font=F_TITLE,
+                          bg=BTN, fg=FG, activebackground=ACCENT_DIM,
+                          activeforeground="#eaf2fb",
                           command=lambda mm=m: self._set_mag(mm))
             b.pack(side="left", padx=2)
             self.obj_btns[m] = b
@@ -1040,11 +1065,11 @@ class MicroscopeApp:
         acts = tk.Frame(tur, bg=PANEL)
         acts.pack(pady=2)
         self.scan_btn = tk.Button(acts, text="AUTO SCAN", width=10, bd=0,
-                                  font=("Segoe UI", 8, "bold"), bg="#2a3140",
+                                  font=F_SMALL, bg=BTN,
                                   fg=FG, command=self._toggle_scan)
         self.scan_btn.pack(side="left", padx=2)
         tk.Button(acts, text="CAPTURE", width=8, bd=0,
-                  font=("Segoe UI", 8, "bold"), bg=ACCENT_DIM, fg="#eafff8",
+                  font=F_SMALL, bg=ACCENT_DIM, fg="#eaf2fb",
                   activebackground=ACCENT, command=self._capture).pack(
             side="left", padx=2)
 
@@ -1069,8 +1094,8 @@ class MicroscopeApp:
         lampf = tk.Frame(console, bg=PANEL)
         lampf.pack(side="right", fill="y", padx=12)
         self.lamp_btn = tk.Button(lampf, text="LAMP: ON", width=9, bd=0,
-                                  font=("Segoe UI", 8, "bold"),
-                                  bg="#2a3140", fg=AMBER,
+                                  font=F_SMALL,
+                                  bg=BTN, fg=AMBER,
                                   command=self._toggle_lamp)
         self.lamp_btn.pack(pady=(18, 4))
         if self.img_logo_sm:
@@ -1086,35 +1111,37 @@ class MicroscopeApp:
         srow.pack(fill="x", padx=8, pady=(10, 4))
         self.simple_obj_btns = {}
         for m in OBJECTIVES:
-            b = tk.Button(srow, text=f"{m}x", width=4, bd=0,
-                          font=("Segoe UI", 11, "bold"), bg="#2a3140",
-                          fg=FG, activebackground=ACCENT_DIM,
-                          activeforeground="#eafff8",
+            b = tk.Button(srow, text=f"{m}x", width=4, height=1, bd=0,
+                          font=F_HEAD, bg=BTN, fg=FG,
+                          activebackground=ACCENT_HOVER,
+                          activeforeground=ON_ACCENT,
                           command=lambda mm=m: self._set_mag(mm))
             b.pack(side="left", expand=True, padx=3)
             self.simple_obj_btns[m] = b
         brow = tk.Frame(sb, bg=PANEL)
         brow.pack(fill="x", padx=8, pady=(0, 10))
         self.btn_scan_simple = tk.Button(
-            brow, text="SCAN SLIDE", height=2, bd=0,
-            font=("Segoe UI", 12, "bold"), bg="#2a3140", fg="#eafff8",
-            activebackground=ACCENT, activeforeground="#04241c",
+            brow, text="Start Scan", height=2, bd=0,
+            font=("Segoe UI", 12, "bold"), bg=ACCENT, fg=ON_ACCENT,
+            activebackground=ACCENT_HOVER, activeforeground=ON_ACCENT,
             command=self._simple_scan)
         self.btn_scan_simple.pack(side="left", expand=True, padx=3)
-        tk.Button(brow, text="CAPTURE", height=2, bd=0,
-                  font=("Segoe UI", 12, "bold"), bg=ACCENT_DIM,
-                  fg="#eafff8", activebackground=ACCENT,
-                  activeforeground="#04241c",
+        tk.Button(brow, text="Capture Image", height=2, bd=0,
+                  font=("Segoe UI", 12, "bold"), bg=BTN, fg=FG,
+                  activebackground=ACCENT_HOVER,
+                  activeforeground=ON_ACCENT,
                   command=self._capture).pack(side="left", expand=True,
                                               padx=3)
-        tk.Button(brow, text="OPEN CAPTURES", height=2, bd=0,
-                  font=("Segoe UI", 12, "bold"), bg="#2a3140",
-                  fg="#eafff8", activebackground=ACCENT_DIM,
+        tk.Button(brow, text="Open Captures", height=2, bd=0,
+                  font=("Segoe UI", 12, "bold"), bg=BTN, fg=FG,
+                  activebackground=ACCENT_DIM,
+                  activeforeground="#eaf2fb",
                   command=self._open_simple_captures
                   ).pack(side="left", expand=True, padx=3)
-        tk.Button(brow, text="PRO MODE", height=2, bd=0,
-                  font=("Segoe UI", 12, "bold"), bg="#3a2a4d",
-                  fg="#eafff8", activebackground="#5a4a7d",
+        tk.Button(brow, text="Pro Mode", height=2, bd=0,
+                  font=("Segoe UI", 12, "bold"), bg=ACCENT_DIM,
+                  fg="#eaf2fb", activebackground=ACCENT,
+                  activeforeground=ON_ACCENT,
                   command=lambda: self._set_ui("pro")
                   ).pack(side="left", expand=True, padx=3)
 
@@ -1123,55 +1150,56 @@ class MicroscopeApp:
         right = self.right
         right.pack(side="right", fill="y", padx=(0, 10), pady=10)
         right.pack_propagate(False)
-        self._section(right, "CAPTURED IMAGES")
-        self.cap_list = tk.Listbox(right, bg="#12151b", fg=FG,
+        self._section(right, "Captures")
+        self.cap_list = tk.Listbox(right, bg=FIELD, fg=FG,
                                    selectbackground=ACCENT_DIM,
                                    highlightthickness=0, bd=0,
-                                   font=("Segoe UI", 10), activestyle="none",
+                                   font=F_BODY, activestyle="none",
                                    height=8)
         self.cap_list.pack(fill="both", expand=True, padx=8, pady=4)
+        self.cap_list.insert("end", "  No captures yet — press Capture Image")
         brow = tk.Frame(right, bg=PANEL)
         brow.pack(fill="x", padx=8, pady=4)
         tk.Button(brow, text="OPEN", width=8, bd=0, bg=ACCENT_DIM,
-                  fg="#eafff8", command=self._open_capture).pack(side="left")
-        tk.Button(brow, text="CLEAR", width=8, bd=0, bg="#2a3140", fg=FG,
+                  fg="#eaf2fb", command=self._open_capture).pack(side="left")
+        tk.Button(brow, text="CLEAR", width=8, bd=0, bg=BTN, fg=FG,
                   command=self._clear_captures).pack(side="left", padx=4)
 
         # histogram (mock)
-        self._section(right, "HISTOGRAM")
-        self.hist = tk.Canvas(right, width=206, height=54, bg="#12151b",
+        self._section(right, "Histogram")
+        self.hist = tk.Canvas(right, width=206, height=54, bg=FIELD,
                               highlightthickness=0)
         self.hist.pack(padx=10, pady=(0, 4))
         self.hist.bind("<Configure>", lambda e: self._draw_hist())
         self._draw_hist()
 
         # export (mock)
-        self._section(right, "EXPORT")
+        self._section(right, "Export")
         exf = tk.Frame(right, bg=PANEL)
         exf.pack(fill="x", padx=8, pady=(0, 4))
         for i, fmt in enumerate(("PNG", "TIFF", "JPEG")):
-            tk.Button(exf, text=fmt, width=6, bd=0, bg="#232a38", fg=DIM,
-                      font=("Segoe UI", 8),
+            tk.Button(exf, text=fmt, width=6, bd=0, bg=BTN2, fg=DIM,
+                      font=F_MICRO,
                       command=lambda f=fmt: self._mock(f"EXPORT {f}")
                       ).grid(row=0, column=i, padx=1)
 
         # presets (mock)
-        self._section(right, "PRESETS")
+        self._section(right, "Presets")
         pf = tk.Frame(right, bg=PANEL)
         pf.pack(fill="x", padx=8, pady=(0, 8))
-        tk.Button(pf, text="SAVE", width=7, bd=0, bg="#232a38", fg=DIM,
-                  font=("Segoe UI", 8),
+        tk.Button(pf, text="SAVE", width=7, bd=0, bg=BTN2, fg=DIM,
+                  font=F_MICRO,
                   command=lambda: self._mock("SAVE PRESET")).pack(side="left")
-        tk.Button(pf, text="LOAD", width=7, bd=0, bg="#232a38", fg=DIM,
-                  font=("Segoe UI", 8),
+        tk.Button(pf, text="LOAD", width=7, bd=0, bg=BTN2, fg=DIM,
+                  font=F_MICRO,
                   command=lambda: self._mock("LOAD PRESET")).pack(
             side="left", padx=3)
-        tk.Button(pf, text="CAL", width=5, bd=0, bg="#232a38", fg=DIM,
-                  font=("Segoe UI", 8),
+        tk.Button(pf, text="CAL", width=5, bd=0, bg=BTN2, fg=DIM,
+                  font=F_MICRO,
                   command=lambda: self._mock("CALIBRATE")).pack(side="left")
 
         # camera controls (mock)
-        self._section(right, "CAMERA")
+        self._section(right, "Camera")
         cam = tk.Frame(right, bg=PANEL)
         cam.pack(fill="x", padx=8, pady=(0, 4))
         self.ctl_exp = SliderCtl(cam, "EXPOSURE", self._k_exp,
@@ -1184,28 +1212,28 @@ class MicroscopeApp:
             c.pack(side="left", expand=True, padx=1)
 
         # detector / readout (mock)
-        self._section(right, "DETECTOR")
+        self._section(right, "Detector")
         det = tk.Frame(right, bg=PANEL)
         det.pack(fill="x", padx=8, pady=(0, 8))
         for i, name in enumerate(("sCMOS", "CCD", "EMCCD", "PMT")):
-            tk.Button(det, text=name, width=6, bd=0, bg="#232a38", fg=DIM,
-                      font=("Segoe UI", 8),
+            tk.Button(det, text=name, width=6, bd=0, bg=BTN2, fg=DIM,
+                      font=F_MICRO,
                       command=lambda n=name: self._mock(f"DET {n}")
                       ).grid(row=0, column=i, padx=1)
 
-        # status bar
-        self.status = tk.Label(r, text="", bg="#0d0f14", fg=DIM,
-                               font=("Consolas", 9), anchor="w")
+        # status bar — tabular mono readout, in-place feedback
+        self.status = tk.Label(r, text="", bg=HDR, fg=DIM,
+                               font=F_MONO, anchor="w")
         self.status.pack(fill="x", side="bottom")
 
         self._set_ui(self.ui_mode)
 
     def _section(self, parent, text):
         tk.Label(parent, text=text, bg=PANEL, fg=DIM,
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=10, pady=(8, 2))
+                 font=F_CAP).pack(anchor="w", padx=12, pady=(10, 2))
 
     def _led(self, parent, color):
-        c = tk.Canvas(parent, width=12, height=12, bg="#0d0f14",
+        c = tk.Canvas(parent, width=12, height=12, bg=HDR,
                       highlightthickness=0)
         c.pack(side="right", padx=4)
         c.create_oval(2, 2, 10, 10, fill=color, outline="#000")
@@ -1276,11 +1304,11 @@ class MicroscopeApp:
     def _set_mag(self, m):
         self.state["mag"] = m
         for mm, b in self.obj_btns.items():
-            b.config(bg=ACCENT_DIM if mm == m else "#2a3140",
-                     fg="#eafff8" if mm == m else FG)
+            b.config(bg=ACCENT_DIM if mm == m else BTN,
+                     fg="#eaf2fb" if mm == m else FG)
         for mm, b in self.simple_obj_btns.items():
-            b.config(bg=ACCENT_DIM if mm == m else "#2a3140",
-                     fg="#eafff8" if mm == m else FG)
+            b.config(bg=ACCENT_DIM if mm == m else BTN,
+                     fg="#eaf2fb" if mm == m else FG)
         self.render()
 
     def _k_light(self, v):
@@ -1322,8 +1350,8 @@ class MicroscopeApp:
     def _set_img_mode(self, m):
         self.state["img_mode"] = m
         for mm, b in self.mode_btns.items():
-            b.config(bg=ACCENT_DIM if mm == m else "#2a3140",
-                     fg="#eafff8" if mm == m else FG)
+            b.config(bg=ACCENT_DIM if mm == m else BTN,
+                     fg="#eaf2fb" if mm == m else FG)
         self.render()
 
     def _mock(self, name):
@@ -1382,10 +1410,10 @@ class MicroscopeApp:
     def _set_ui(self, mode):
         self.ui_mode = mode
         pro = mode == "pro"
-        self.btn_simple.config(bg="#2a3140" if pro else ACCENT_DIM,
-                               fg=FG if pro else "#eafff8")
-        self.btn_pro.config(bg=ACCENT_DIM if pro else "#2a3140",
-                            fg="#eafff8" if pro else FG)
+        self.btn_simple.config(bg=BTN if pro else ACCENT,
+                               fg=FG if pro else ON_ACCENT)
+        self.btn_pro.config(bg=ACCENT if pro else BTN,
+                            fg=ON_ACCENT if pro else FG)
         if pro:
             self.left.pack(side="left", fill="y", padx=(10, 0), pady=10)
             self.left_extra.pack(fill="x", pady=(0, 4))
@@ -1409,11 +1437,12 @@ class MicroscopeApp:
         if self._scan_anim_t >= 0:
             self._scan_anim_t = -1
             self.view.delete("scanfx")
-            self.btn_scan_simple.config(text="SCAN SLIDE", bg="#2a3140")
+            self.btn_scan_simple.config(text="Start Scan", bg=ACCENT,
+                                        fg=ON_ACCENT)
             self.status.config(text="Scan cancelled")
             return
         self._scan_anim_t = 0.0
-        self.btn_scan_simple.config(text="STOP SCAN", bg=RED)
+        self.btn_scan_simple.config(text="Stop Scan", bg=RED, fg="#fff")
         self._scan_anim_tick()
 
     def _scan_anim_tick(self):
@@ -1424,9 +1453,10 @@ class MicroscopeApp:
         if t >= 1.0:
             self.view.delete("scanfx")
             self._scan_anim_t = -1
-            self.btn_scan_simple.config(text="SCAN SLIDE", bg="#2a3140")
+            self.btn_scan_simple.config(text="Start Scan", bg=ACCENT,
+                                        fg=ON_ACCENT)
             self.status.config(
-                text="Scan complete — captures saved to OPEN CAPTURES")
+                text="Scan complete — open Captures to view results")
             return
         # sweeping scan line + progress
         w = self.view.winfo_width()
@@ -1434,11 +1464,11 @@ class MicroscopeApp:
         if w > 10 and h > 10:
             y = t * h
             self.view.delete("scanfx")
-            self.view.create_line(0, y, w, y, fill="#3fd8b8", width=3,
+            self.view.create_line(0, y, w, y, fill=ACCENT, width=3,
                                   tags="scanfx")
             self.view.create_rectangle(0, max(0, y - 14), w,
                                        min(h, y + 14), outline="",
-                                       fill="#3fd8b8", stipple="gray75",
+                                       fill=ACCENT, stipple="gray75",
                                        tags="scanfx")
         pct = int(t * 100)
         self.status.config(
@@ -1476,7 +1506,7 @@ class MicroscopeApp:
             self.scan_step_i = 0
             self._scan_tick()
         else:
-            self.scan_btn.config(text="AUTO SCAN", bg="#2a3140")
+            self.scan_btn.config(text="AUTO SCAN", bg=BTN)
 
     def _scan_tick(self):
         if not self.scanning:
@@ -1521,12 +1551,14 @@ class MicroscopeApp:
                      f"{self.state['mag']}x · #{len(self.captures) + 1}")
             payload = ("spec", self.shapes(), self.slides[self.slide_idx][4])
         self.captures.append((label, st, payload))
+        if len(self.captures) == 1:
+            self.cap_list.delete(0, "end")  # remove empty-state hint
         self.cap_list.insert("end", label)
         self.cap_list.see("end")
 
     def _open_capture(self):
         sel = self.cap_list.curselection()
-        if not sel:
+        if not sel or sel[0] >= len(self.captures):
             return
         label, st, payload = self.captures[sel[0]]
         CaptureWindow(self.root, label, st, payload)
@@ -1534,6 +1566,7 @@ class MicroscopeApp:
     def _clear_captures(self):
         self.captures.clear()
         self.cap_list.delete(0, "end")
+        self.cap_list.insert("end", "  No captures yet — press Capture Image")
 
     # ------------------------------------------------------------- render
 
@@ -1556,6 +1589,10 @@ class MicroscopeApp:
             fov_txt = ""
         self._draw_mini()
         self.mag_label.config(text=f"{st['mag']}x  ·  {fov_txt}")
+        self.state_lbl.config(
+            text=(f"{st.get('img_mode', 'bf').upper()} · "
+                  f"Light {st['light']:.0f}% · "
+                  f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}"))
         self.stage_lbl.config(
             text=f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}")
         slide_name = (self.scan_files[self.scan_i][0]
@@ -1651,8 +1688,8 @@ class CaptureWindow(tk.Toplevel):
             self._logo_img = logo
             tk.Label(bar, image=logo, bg=PANEL).pack(side="left", padx=10)
         tk.Label(bar, text=f"{label}   ·   drag to pan · scroll to zoom",
-                 bg=PANEL, fg=DIM, font=("Segoe UI", 9)).pack(side="left", padx=10)
-        tk.Button(bar, text="CLOSE", bg="#2a3140", fg=FG, bd=0,
+                 bg=PANEL, fg=DIM, font=F_CAP).pack(side="left", padx=10)
+        tk.Button(bar, text="CLOSE", bg=BTN, fg=FG, bd=0,
                   command=self.destroy).pack(side="right", padx=8, pady=6)
 
         self.cv = tk.Canvas(self, bg="#05070a", highlightthickness=0)
@@ -1707,21 +1744,21 @@ class SimpleCaptures(tk.Toplevel):
         self.geometry("460x420")
         self.configure(bg=BG)
         tk.Label(self, text="Captured Images", bg=BG, fg=FG,
-                 font=("Segoe UI", 14, "bold")).pack(pady=(14, 6))
-        self.lst = tk.Listbox(self, bg="#12151b", fg=FG,
+                 font=F_DISPLAY).pack(pady=(14, 6))
+        self.lst = tk.Listbox(self, bg=FIELD, fg=FG,
                               selectbackground=ACCENT_DIM,
-                              selectforeground="#eafff8",
+                              selectforeground="#eaf2fb",
                               highlightthickness=0, bd=0,
                               font=("Segoe UI", 11), activestyle="none")
         self.lst.pack(fill="both", expand=True, padx=20, pady=6)
         for label, _st, _p in app.captures:
             self.lst.insert("end", label)
         self.lst.bind("<Double-Button-1>", self._open)
-        tk.Button(self, text="CLOSE", bg="#2a3140", fg=FG, bd=0,
-                  font=("Segoe UI", 10, "bold"), padx=20,
+        tk.Button(self, text="Close", bg=BTN, fg=FG, bd=0,
+                  font=F_HEAD, padx=20,
                   command=self.destroy).pack(pady=12)
         if not app.captures:
-            self.lst.insert("end", "  No captures yet — use CAPTURE")
+            self.lst.insert("end", "  No captures yet — press Capture Image")
 
     def _open(self, e=None):
         sel = self.lst.curselection()
@@ -1731,33 +1768,9 @@ class SimpleCaptures(tk.Toplevel):
         CaptureWindow(self, label, st, payload)
 
 
-def _splash(root):
-    """Borderless startup splash with the Evident logo."""
-    img = _load_logo("evident-logo-primary-rgb-rev.png", 340)
-    if img is None:
-        return None
-    sp = tk.Toplevel(root)
-    sp.overrideredirect(True)
-    sp.configure(bg="#0d0f14")
-    w, h = 560, 300
-    x = root.winfo_screenwidth() // 2 - w // 2
-    y = root.winfo_screenheight() // 2 - h // 2
-    sp.geometry(f"{w}x{h}+{x}+{y}")
-    sp._img = img  # keep reference
-    tk.Label(sp, image=img, bg="#0d0f14").pack(expand=True)
-    tk.Label(sp, text="Virtual Microscope", bg="#0d0f14", fg=DIM,
-             font=("Segoe UI", 12), pady=8).pack()
-    tk.Label(sp, text="LS-Demo · Life Science Visualization", bg="#0d0f14",
-             fg="#3a4150", font=("Segoe UI", 9)).pack(pady=(0, 16))
-    return sp
-
-
 def main():
     root = tk.Tk()
-    splash = _splash(root)
     MicroscopeApp(root)
-    if splash:
-        root.after(1800, splash.destroy)
     root.mainloop()
 
 
