@@ -284,7 +284,9 @@ def find_scans():
     if not folder or not os.path.isdir(folder):
         return []
     out = []
-    for f in sorted(os.listdir(folder)):
+    names = sorted(os.listdir(folder),
+                   key=lambda f: f.upper().startswith("APAC"))
+    for f in names:
         if f.lower().endswith((".png", ".jpg", ".jpeg")):
             out.append((_scan_label(f), os.path.join(folder, f)))
     return out
