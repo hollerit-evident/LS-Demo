@@ -985,6 +985,7 @@ class MicroscopeApp:
         self.fine_val = 1.0
         self.ui_mode = "simple"
         self.mocks = set()
+        self.zoom = 1.0          # digital zoom on top of the objective
 
         # branding assets (white/reverse variants for the dark UI)
         self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 120)
@@ -1083,6 +1084,9 @@ class MicroscopeApp:
         self.mini.pack(padx=8, pady=(0, 4))
         self.mini.bind("<ButtonPress-1>", self._mini_click)
         self.mini.bind("<B1-Motion>", self._mini_click)
+        self.mini.bind("<MouseWheel>", self._view_wheel)
+        self.mini.bind("<Button-4>", self._view_wheel)
+        self.mini.bind("<Button-5>", self._view_wheel)
 
         stagef = tk.Frame(left, bg=PANEL)
         stagef.pack(fill="x", padx=8, pady=6)
@@ -1170,6 +1174,9 @@ class MicroscopeApp:
         self.view = tk.Canvas(inner, bg="#05070a", highlightthickness=0)
         self.view.pack(fill="both", expand=True)
         self.view.bind("<Configure>", lambda e: self.render())
+        self.view.bind("<MouseWheel>", self._view_wheel)
+        self.view.bind("<Button-4>", self._view_wheel)   # X11 scroll up
+        self.view.bind("<Button-5>", self._view_wheel)   # X11 scroll down
 
         # console strip (pro mode)
         self.console = ctk.CTkFrame(center, width=900, fg_color=PANEL,
@@ -1413,6 +1420,7 @@ class MicroscopeApp:
             return  # separator row
         self.slide_idx = idx
         self.state["focus"] = 0.5
+        self.zoom = 1.0
         self.focus_base = 0.5
         self.fine_val = 1.0
         if idx < self.n_spec:
@@ -1443,6 +1451,7 @@ class MicroscopeApp:
 
     def _set_mag(self, m):
         self.state["mag"] = m
+        self.zoom = 1.0
         for mm, b in self.obj_btns.items():
             b.config(bg=ACCENT_DIM if mm == m else BTN,
                      fg="#eaf2fb" if mm == m else FG)
@@ -1635,6 +1644,15 @@ class MicroscopeApp:
         self._sync_knobs()
         self.render()
 
+    def _view_wheel(self, e):
+        """Scroll wheel over the viewport or slide map = digital zoom."""
+        d = getattr(e, "delta", 0)
+        if d == 0 and getattr(e, "num", 0):      # X11 Button-4/5
+            d = 120 if e.num == 4 else -120
+        f = 1.12 if d > 0 else 1 / 1.12
+        self.zoom = clamp(self.zoom * f, 0.4, 10.0)
+        self.render()
+
     def _mini_click(self, e):
         w = max(self.mini.winfo_width(), 1)
         h = max(self.mini.winfo_height(), 1)
@@ -1734,7 +1752,8 @@ class MicroscopeApp:
     def render(self):
         st = self.state
         if self.mode == "scan" and self.scan_img is not None:
-            draw_scan(self.view, st, self.scan_img, ui=True)
+            draw_scan(self.view, st, self.scan_img, zoom=self.zoom,
+                      ui=True)
             fov_txt = f"{SCAN_FOV[st['mag']] * 100:.0f}% of frame"
         elif self.slides:
             draw_scene(self.view, st, self.shapes(), ui=True,
@@ -1744,7 +1763,8 @@ class MicroscopeApp:
             self.view.delete("all")
             fov_txt = ""
         self._draw_mini()
-        self.mag_label.config(text=f"{st['mag']}x  ·  {fov_txt}")
+        ztxt = f"  ·  {self.zoom:.1f}x dig" if self.zoom != 1.0 else ""
+        self.mag_label.config(text=f"{st['mag']}x  ·  {fov_txt}{ztxt}")
         self.state_lbl.config(
             text=(f"{st.get('img_mode', 'bf').upper()} · "
                   f"Light {st['light']:.0f}% · "
