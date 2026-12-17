@@ -1,31 +1,31 @@
 # LS-Demo
 
-A virtual light microscope simulator for life-science demos. Pure Python stdlib
-(`tkinter`) — no dependencies to install.
+A virtual light microscope simulator for life-science demos, built with
+Python + CustomTkinter (dark, modern UI).
 
 ## Run
 
 ```sh
+pip install customtkinter pillow
 python main.py
 ```
 
 ## Features
 
-- **6 procedural specimen slides** — blood smear, Elodea leaf, onion
-  epidermis, pond water (protozoa/algae), Gram-stained bacteria, and H&E
-  histology. Each renders thousands of cells/organisms procedurally.
-- **Objective turret** — 4x / 10x / 40x / 100x (oil) with real field-of-view
-  and scale-bar changes.
-- **Focus controls** — coarse and fine focus knobs; specimens have depth, so
-  only the focal plane is sharp (defocus is simulated with dithering).
-- **Illumination** — light intensity knob and lamp toggle.
-- **Motorized stage** — X/Y knobs, CENTER button, and a clickable slide map
-  minimap showing the viewport position.
-- **Auto Scan** — raster-scans the whole slide automatically.
-- **Capture** — snapshot any view; open captures in a zoomable/pannable
-  viewer window.
+- **Image of the Year scan slides** — real award-winning microscopy images
+  from `image-of-the-year/` load as slides; objectives act as digital zoom,
+  stage knobs pan, focus applies defocus blur, light dims the scan.
+- **Two UI depths** — a SIMPLE mode (slide list, map, objectives, big
+  Start Scan / Capture Image / Open Captures buttons, animated mock scan)
+  and a PRO mode with imaging modes (BF/DIC/POL/PC + FITC/DAPI/TRITC
+  fluorescence pseudo-coloring), an advanced mock-feature grid, sliders,
+  camera controls, histogram, export and presets.
+- **Live state readout** — objective, imaging mode, light and stage
+  position always visible in the header.
 
 ## Files
 
 - `main.py` — entry point
-- `microscope.py` — the simulator (specimen generators + tkinter UI)
+- `microscope.py` — the simulator
+- `image-of-the-year/` — scan slide images
+- `evident-logo-kit-2025-v1/` — branding assets
