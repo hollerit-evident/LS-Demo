@@ -8,6 +8,7 @@ zoomable capture viewer.
 import math
 import os
 import random
+import tempfile
 import tkinter as tk
 from tkinter import font as tkfont
 
@@ -674,16 +675,22 @@ def _find_asset(filename):
     return found
 
 
-def _load_logo(filename, factor):
-    """Load a logo PNG and subsample it by an integer factor."""
+def _load_logo(filename, target_w):
+    """Load a logo PNG resized to target_w pixels wide (via Pillow)."""
     path = _find_asset(filename)
-    if not path:
+    if not path or not HAVE_PIL:
         return None
+    cache_dir = os.path.join(tempfile.gettempdir(), "lsdemo-assets")
+    os.makedirs(cache_dir, exist_ok=True)
+    out = os.path.join(cache_dir, f"{os.path.splitext(filename)[0]}-{target_w}.png")
     try:
-        img = tk.PhotoImage(file=path)
-        img.subsample(factor, factor)
-        return img
-    except tk.TclError:
+        if not os.path.exists(out):
+            img = Image.open(path).convert("RGBA")
+            w, h = img.size
+            nh = max(1, int(round(h * target_w / w)))
+            img.resize((target_w, nh), Image.LANCZOS).save(out)
+        return tk.PhotoImage(file=out)
+    except Exception:
         return None
 
 
@@ -807,9 +814,9 @@ class MicroscopeApp:
         self.fine_val = 1.0
 
         # branding assets (white/reverse variants for the dark UI)
-        self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 10)
+        self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 120)
         self.img_logo_sm = _load_logo(
-            "evident-logo-secondary-rgb-rev.png", 14)
+            "evident-logo-secondary-rgb-rev.png", 95)
 
         self._build()
         self._set_mag(self.state["mag"])
@@ -1293,7 +1300,7 @@ class CaptureWindow(tk.Toplevel):
         bar = tk.Frame(self, bg=PANEL, height=36)
         bar.pack(fill="x")
         bar.pack_propagate(False)
-        logo = _load_logo("evident-logo-secondary-rgb-rev.png", 16)
+        logo = _load_logo("evident-logo-secondary-rgb-rev.png", 95)
         if logo:
             self._logo_img = logo
             tk.Label(bar, image=logo, bg=PANEL).pack(side="left", padx=10)
@@ -1346,27 +1353,22 @@ class CaptureWindow(tk.Toplevel):
 
 def _splash(root):
     """Borderless startup splash with the Evident logo."""
-    path = _find_asset("evident-logo-primary-rgb-rev.png")
-    if not path:
-        return None
-    try:
-        img = tk.PhotoImage(file=path)
-        img.subsample(3, 3)  # 1500x310 -> 500x103
-    except tk.TclError:
+    img = _load_logo("evident-logo-primary-rgb-rev.png", 340)
+    if img is None:
         return None
     sp = tk.Toplevel(root)
     sp.overrideredirect(True)
     sp.configure(bg="#0d0f14")
-    w, h = 600, 260
+    w, h = 560, 300
     x = root.winfo_screenwidth() // 2 - w // 2
     y = root.winfo_screenheight() // 2 - h // 2
     sp.geometry(f"{w}x{h}+{x}+{y}")
     sp._img = img  # keep reference
-    tk.Label(sp, image=img, bg="#0d0f14").pack(expand=True, pady=(30, 0))
+    tk.Label(sp, image=img, bg="#0d0f14").pack(expand=True)
     tk.Label(sp, text="Virtual Microscope", bg="#0d0f14", fg=DIM,
-             font=("Segoe UI", 12)).pack(pady=6)
+             font=("Segoe UI", 12), pady=8).pack()
     tk.Label(sp, text="LS-Demo · Life Science Visualization", bg="#0d0f14",
-             fg="#3a4150", font=("Segoe UI", 9)).pack()
+             fg="#3a4150", font=("Segoe UI", 9)).pack(pady=(0, 16))
     return sp
 
 
