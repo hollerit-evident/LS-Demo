@@ -819,11 +819,8 @@ class SliderCtl(tk.Frame):
         self._px = unit == "px"
         self._pct = vmin + pct_max * 0.5
         self._guard = False
-        if self._px:
-            self._fmt = (lambda v: f"{v:+.0f}") if signed else \
-                (lambda v: f"{v:.0f}")
-        else:
-            self._fmt = lambda v: f"{v:.0f}%"
+        self._signed = signed
+        self._refresh_fmt()
         tk.Label(self, text=label, bg=BG, fg=DIM,
                  font=F_SMALL).pack()
         row = tk.Frame(self, bg=BG)
@@ -855,6 +852,18 @@ class SliderCtl(tk.Frame):
         self._entry = None
         self._rep = None
         self._refresh_buttons()
+
+    def _refresh_fmt(self):
+        if self._px:
+            self._fmt = (lambda v: f"{v:+.0f}") if self._signed else \
+                (lambda v: f"{v:.0f}")
+        else:
+            self._fmt = lambda v: f"{v:.0f}%"
+
+    def set_signed(self, signed):
+        self._signed = signed
+        self._refresh_fmt()
+        self.val.config(text=self._fmt(self._pct))
 
     def _to_slider(self, v):
         if self._px and self.pct_max > 0:
@@ -986,6 +995,7 @@ class MicroscopeApp:
         self.ui_mode = "simple"
         self.mocks = set()
         self.zoom = 1.0          # digital zoom on top of the objective
+        self.stage_origin = "center"   # "center" (0,0 mid) | "topleft"
 
         # branding assets (white/reverse variants for the dark UI)
         self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 120)
@@ -1241,6 +1251,10 @@ class MicroscopeApp:
                                   bg=BTN, fg=AMBER,
                                   command=self._toggle_lamp)
         self.lamp_btn.pack(pady=(18, 4))
+        self.origin_btn = Btn(lampf, text="0,0 AT CENTER", width=12, bd=0,
+                              font=F_SMALL, bg=BTN2, fg=DIM,
+                              command=self._toggle_origin)
+        self.origin_btn.pack(pady=(0, 4))
         if self.img_logo_sm:
             tk.Label(lampf, image=self.img_logo_sm, bg=PANEL).pack(pady=4)
         else:
@@ -1478,16 +1492,26 @@ class MicroscopeApp:
         self.render()
 
     def _k_x(self, v):
-        # slider reports signed offset from center: -=left, +=right
+        # center origin: v is signed offset (+=right); topleft: v is px from left
         W, _H = self._world()
-        self.state["stage_x"] = clamp(W / 2 + v, 0.0, W)
+        x = W / 2 + v if self.stage_origin == "center" else v
+        self.state["stage_x"] = clamp(x, 0.0, W)
         self.render()
 
     def _k_y(self, v):
-        # -=down (toward top of slide), +=up — canvas y grows downward,
-        # so positive offset moves the stage view up the slide
+        # center origin: v is signed offset (+=up); topleft: v is px from top
         _W, H = self._world()
-        self.state["stage_y"] = clamp(H / 2 - v, 0.0, H)
+        y = H / 2 - v if self.stage_origin == "center" else v
+        self.state["stage_y"] = clamp(y, 0.0, H)
+        self.render()
+
+    def _toggle_origin(self):
+        self.stage_origin = ("topleft" if self.stage_origin == "center"
+                             else "center")
+        self.origin_btn.config(
+            text=("0,0 AT TOP LEFT" if self.stage_origin == "topleft"
+                  else "0,0 AT CENTER"))
+        self._sync_knobs()
         self.render()
 
     def _sync_knobs(self):
@@ -1498,10 +1522,20 @@ class MicroscopeApp:
         self.ctl_light.set_pct(st["light"], fire=False)
         self.ctl_coarse.set_pct(self.focus_base * 100.0, fire=False)
         self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
-        self.ctl_x.set_range(W, vmin=-W / 2)
-        self.ctl_y.set_range(H, vmin=-H / 2)
-        self.ctl_x.set_pct(st["stage_x"] - W / 2, fire=False)
-        self.ctl_y.set_pct(H / 2 - st["stage_y"], fire=False)
+        if self.stage_origin == "center":
+            self.ctl_x.set_signed(True)
+            self.ctl_y.set_signed(True)
+            self.ctl_x.set_range(W, vmin=-W / 2)
+            self.ctl_y.set_range(H, vmin=-H / 2)
+            self.ctl_x.set_pct(st["stage_x"] - W / 2, fire=False)
+            self.ctl_y.set_pct(H / 2 - st["stage_y"], fire=False)
+        else:
+            self.ctl_x.set_signed(False)
+            self.ctl_y.set_signed(False)
+            self.ctl_x.set_range(W, vmin=0)
+            self.ctl_y.set_range(H, vmin=0)
+            self.ctl_x.set_pct(st["stage_x"], fire=False)
+            self.ctl_y.set_pct(st["stage_y"], fire=False)
 
     def _set_img_mode(self, m):
         self.state["img_mode"] = m
@@ -1765,12 +1799,16 @@ class MicroscopeApp:
         self._draw_mini()
         ztxt = f"  ·  {self.zoom:.1f}x dig" if self.zoom != 1.0 else ""
         self.mag_label.config(text=f"{st['mag']}x  ·  {fov_txt}{ztxt}")
+        Wd, Hd = self._world()
+        if self.stage_origin == "center":
+            sx, sy = st["stage_x"] - Wd / 2, Hd / 2 - st["stage_y"]
+            pos = f"X {sx:+.0f}  Y {sy:+.0f}"
+        else:
+            pos = f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}"
         self.state_lbl.config(
             text=(f"{st.get('img_mode', 'bf').upper()} · "
-                  f"Light {st['light']:.0f}% · "
-                  f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}"))
-        self.stage_lbl.config(
-            text=f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}")
+                  f"Light {st['light']:.0f}% · {pos}"))
+        self.stage_lbl.config(text=pos)
         slide_name = (self.scan_files[self.scan_i][0]
                       if self.mode == "scan" and self.scan_files
                       else (self.slides[self.slide_idx][0]
