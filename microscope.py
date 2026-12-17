@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 try:
-    from PIL import Image, ImageEnhance, ImageFilter, ImageTk
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageTk
     Image.MAX_IMAGE_PIXELS = None  # local trusted scans can be huge
     HAVE_PIL = True
 except ImportError:
@@ -341,6 +341,25 @@ def draw_scan(cv, st, img, zoom=1.0, ui=False):
     bright = 0.3 + 0.7 * lv
     region = ImageEnhance.Brightness(region).enhance(bright)
     region = ImageEnhance.Contrast(region).enhance(0.95 + 0.15 * lv)
+
+    # imaging mode filters
+    mode = st.get("img_mode", "bf")
+    if mode == "dic":
+        region = ImageEnhance.Contrast(region).enhance(1.3)
+    elif mode == "pc":
+        region = ImageEnhance.Brightness(region).enhance(1.08)
+        region = ImageEnhance.Contrast(region).enhance(0.95)
+    elif mode == "pol":
+        region = ImageEnhance.Color(region).enhance(0.35)
+    elif mode == "fitc":
+        region = ImageOps.colorize(region.convert("L"), (2, 26, 0),
+                                   (0, 255, 102))
+    elif mode == "dapi":
+        region = ImageOps.colorize(region.convert("L"), (0, 10, 26),
+                                   (68, 102, 255))
+    elif mode == "tritc":
+        region = ImageOps.colorize(region.convert("L"), (26, 5, 0),
+                                   (255, 85, 51))
 
     # defocus: global blur proportional to distance from best focus
     db = abs(st["focus"] - 0.5) * 2.0
@@ -811,9 +830,12 @@ class MicroscopeApp:
         self.scan_step_i = 0
 
         self.state = dict(stage_x=WORLD_W / 2, stage_y=WORLD_H / 2,
-                          mag=10, focus=0.5, light=100.0, lamp=True)
+                          mag=10, focus=0.5, light=100.0, lamp=True,
+                          img_mode="bf")
         self.focus_base = 0.5
         self.fine_val = 1.0
+        self.ui_mode = "simple"
+        self.mocks = set()
 
         # branding assets (white/reverse variants for the dark UI)
         self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 120)
@@ -850,12 +872,26 @@ class MicroscopeApp:
         self.mag_label = tk.Label(hdr, text="", bg="#0d0f14", fg=FG,
                                   font=("Segoe UI", 10, "bold"))
         self.mag_label.pack(side="right", padx=14)
+        # UI mode switch
+        modef = tk.Frame(hdr, bg="#0d0f14")
+        modef.pack(side="right", padx=10)
+        self.btn_simple = tk.Button(modef, text="SIMPLE", width=8, bd=0,
+                                    font=("Segoe UI", 9, "bold"),
+                                    bg=ACCENT_DIM, fg="#eafff8",
+                                    command=lambda: self._set_ui("simple"))
+        self.btn_pro = tk.Button(modef, text="PRO", width=6, bd=0,
+                                 font=("Segoe UI", 9, "bold"),
+                                 bg="#2a3140", fg=FG,
+                                 command=lambda: self._set_ui("pro"))
+        self.btn_simple.pack(side="left", padx=2)
+        self.btn_pro.pack(side="left", padx=2)
 
         body = tk.Frame(r, bg=BG)
         body.pack(fill="both", expand=True)
 
         # ---- left panel: slides ----
-        left = tk.Frame(body, bg=PANEL, width=250)
+        self.left = tk.Frame(body, bg=PANEL, width=250)
+        left = self.left
         left.pack(side="left", fill="y", padx=(10, 0), pady=10)
         left.pack_propagate(False)
         self._section(left, "SCAN SLIDES")
@@ -899,6 +935,45 @@ class MicroscopeApp:
                   font=("Segoe UI", 8, "bold"), padx=8,
                   command=self._center).pack(side="right")
 
+        # imaging modes
+        self._section(left, "IMAGING MODE")
+        modef = tk.Frame(left, bg=PANEL)
+        modef.pack(fill="x", padx=8, pady=(0, 4))
+        self.mode_btns = {}
+        for i, (txt, m) in enumerate((("BF", "bf"), ("DIC", "dic"),
+                                      ("POL", "pol"), ("PC", "pc"),
+                                      ("FITC", "fitc"), ("DAPI", "dapi"),
+                                      ("TRITC", "tritc"))):
+            b = tk.Button(modef, text=txt, width=4, bd=0,
+                          font=("Segoe UI", 8, "bold"), bg="#2a3140", fg=FG,
+                          command=lambda mm=m: self._set_img_mode(mm))
+            b.grid(row=i // 4, column=i % 4, padx=1, pady=1)
+            self.mode_btns[m] = b
+        self.mode_btns["bf"].config(bg=ACCENT_DIM, fg="#eafff8")
+
+        # advanced mock controls
+        self._section(left, "ADVANCED")
+        adv = tk.Frame(left, bg=PANEL)
+        adv.pack(fill="x", padx=8, pady=(0, 4))
+        for i, name in enumerate(("Z-STACK", "AUTOFOCUS", "PEAKING",
+                                  "KÖHLER", "LAMP DIMMER", "TIME-LAPSE",
+                                  "BATCH CAP.", "EXT. SYNC")):
+            tk.Button(adv, text=name, width=9, bd=0,
+                      font=("Segoe UI", 8), bg="#232a38", fg=DIM,
+                      activebackground="#2f3a4d", activeforeground=FG,
+                      command=lambda n=name: self._mock(n)
+                      ).grid(row=i // 4, column=i % 4, padx=1, pady=1)
+        auxf = tk.Frame(left, bg=PANEL)
+        auxf.pack(fill="x", padx=8, pady=(2, 6))
+        self.ctl_field = SliderCtl(auxf, "FIELD STOP", self._k_field,
+                                   pct_max=100, length=95)
+        self.ctl_cond = SliderCtl(auxf, "CONDENSER", self._k_cond,
+                                  pct_max=100, length=95)
+        self.ctl_temp = SliderCtl(auxf, "SENSOR °C", self._k_temp,
+                                  pct_max=100, length=95)
+        for c in (self.ctl_field, self.ctl_cond, self.ctl_temp):
+            c.pack(side="left", expand=True, padx=2)
+
         # ---- center: viewport ----
         center = tk.Frame(body, bg=BG)
         center.pack(side="left", fill="both", expand=True, padx=8, pady=10)
@@ -911,8 +986,9 @@ class MicroscopeApp:
         self.view.pack(fill="both", expand=True)
         self.view.bind("<Configure>", lambda e: self.render())
 
-        # console strip
-        console = tk.Frame(center, bg=PANEL, height=150)
+        # console strip (pro mode)
+        self.console = tk.Frame(center, bg=PANEL, height=150)
+        console = self.console
         console.pack(fill="x", pady=(8, 0))
         console.pack_propagate(False)
 
@@ -975,8 +1051,24 @@ class MicroscopeApp:
             tk.Label(lampf, text="EVIDENT\nLS-Demo", bg=PANEL, fg="#3a4150",
                      font=("Segoe UI", 7)).pack()
 
+        # simple-mode control bar (hidden in pro mode)
+        self.simple_bar = tk.Frame(center, bg=PANEL, height=96)
+        sb = self.simple_bar
+        for txt, cmd, col in (("SCAN SLIDE", self._toggle_scan, "#2a3140"),
+                              ("CAPTURE", self._capture, ACCENT_DIM),
+                              ("OPEN CAPTURES", self._open_simple_captures,
+                               "#2a3140"),
+                              ("PRO MODE", lambda: self._set_ui("pro"),
+                               "#3a2a4d")):
+            tk.Button(sb, text=txt, height=2, bd=0,
+                      font=("Segoe UI", 12, "bold"), bg=col, fg="#eafff8",
+                      activebackground=ACCENT, activeforeground="#04241c",
+                      command=cmd).pack(side="left", expand=True,
+                                        padx=10, pady=14)
+
         # ---- right panel: captures ----
-        right = tk.Frame(body, bg=PANEL, width=230)
+        self.right = tk.Frame(body, bg=PANEL, width=230)
+        right = self.right
         right.pack(side="right", fill="y", padx=(0, 10), pady=10)
         right.pack_propagate(False)
         self._section(right, "CAPTURED IMAGES")
@@ -993,10 +1085,44 @@ class MicroscopeApp:
         tk.Button(brow, text="CLEAR", width=8, bd=0, bg="#2a3140", fg=FG,
                   command=self._clear_captures).pack(side="left", padx=4)
 
+        # histogram (mock)
+        self._section(right, "HISTOGRAM")
+        self.hist = tk.Canvas(right, width=206, height=54, bg="#12151b",
+                              highlightthickness=0)
+        self.hist.pack(padx=10, pady=(0, 4))
+        self._draw_hist()
+
+        # export (mock)
+        self._section(right, "EXPORT")
+        exf = tk.Frame(right, bg=PANEL)
+        exf.pack(fill="x", padx=8, pady=(0, 4))
+        for i, fmt in enumerate(("PNG", "TIFF", "JPEG")):
+            tk.Button(exf, text=fmt, width=6, bd=0, bg="#232a38", fg=DIM,
+                      font=("Segoe UI", 8),
+                      command=lambda f=fmt: self._mock(f"EXPORT {f}")
+                      ).grid(row=0, column=i, padx=1)
+
+        # presets (mock)
+        self._section(right, "PRESETS")
+        pf = tk.Frame(right, bg=PANEL)
+        pf.pack(fill="x", padx=8, pady=(0, 8))
+        tk.Button(pf, text="SAVE", width=7, bd=0, bg="#232a38", fg=DIM,
+                  font=("Segoe UI", 8),
+                  command=lambda: self._mock("SAVE PRESET")).pack(side="left")
+        tk.Button(pf, text="LOAD", width=7, bd=0, bg="#232a38", fg=DIM,
+                  font=("Segoe UI", 8),
+                  command=lambda: self._mock("LOAD PRESET")).pack(
+            side="left", padx=3)
+        tk.Button(pf, text="CAL", width=5, bd=0, bg="#232a38", fg=DIM,
+                  font=("Segoe UI", 8),
+                  command=lambda: self._mock("CALIBRATE")).pack(side="left")
+
         # status bar
         self.status = tk.Label(r, text="", bg="#0d0f14", fg=DIM,
                                font=("Consolas", 9), anchor="w")
         self.status.pack(fill="x", side="bottom")
+
+        self._set_ui(self.ui_mode)
 
     def _section(self, parent, text):
         tk.Label(parent, text=text, bg=PANEL, fg=DIM,
@@ -1115,6 +1241,68 @@ class MicroscopeApp:
         self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
         self.ctl_x.set_pct(st["stage_x"] / W * 100.0, fire=False)
         self.ctl_y.set_pct(st["stage_y"] / H * 100.0, fire=False)
+
+    def _set_img_mode(self, m):
+        self.state["img_mode"] = m
+        for mm, b in self.mode_btns.items():
+            b.config(bg=ACCENT_DIM if mm == m else "#2a3140",
+                     fg="#eafff8" if mm == m else FG)
+        self.render()
+
+    def _mock(self, name):
+        if name in self.mocks:
+            self.mocks.discard(name)
+        else:
+            self.mocks.add(name)
+        self.render()
+
+    def _k_field(self, v):
+        self.mocks.add("FIELD STOP")
+        self.render()
+
+    def _k_cond(self, v):
+        self.mocks.add("CONDENSER")
+        self.render()
+
+    def _k_temp(self, v):
+        self.mocks.add("SENSOR TEMP")
+        self.render()
+
+    def _draw_hist(self):
+        cv = self.hist
+        cv.delete("all")
+        w, h = cv.winfo_width(), cv.winfo_height()
+        if w < 10 or h < 10:
+            return
+        rng = random.Random(7)
+        for i in range(24):
+            bh = rng.randint(4, h - 6)
+            cv.create_rectangle(4 + i * (w - 8) / 24, h - bh,
+                                4 + (i + 1) * (w - 8) / 24 - 2, h - 2,
+                                fill="#2f6a58", outline="")
+
+    def _set_ui(self, mode):
+        self.ui_mode = mode
+        pro = mode == "pro"
+        self.btn_simple.config(bg="#2a3140" if pro else ACCENT_DIM,
+                               fg=FG if pro else "#eafff8")
+        self.btn_pro.config(bg=ACCENT_DIM if pro else "#2a3140",
+                            fg="#eafff8" if pro else FG)
+        if pro:
+            self.left.pack(side="left", fill="y", padx=(10, 0), pady=10)
+            self.right.pack(side="right", fill="y", padx=(0, 10), pady=10)
+            self.console.pack(fill="x", pady=(8, 0))
+            self.simple_bar.pack_forget()
+        else:
+            self.left.pack_forget()
+            self.right.pack_forget()
+            self.console.pack_forget()
+            self.simple_bar.pack(fill="x", pady=(8, 0))
+        self.root.update_idletasks()
+        self.render()
+
+    def _open_simple_captures(self):
+        SimpleCaptures(self.root, self)
 
     def _toggle_lamp(self):
         self.state["lamp"] = not self.state["lamp"]
@@ -1236,10 +1424,13 @@ class MicroscopeApp:
         self.status.config(
             text=(f"Objective {st['mag']}x   |   Focus {st['focus'] * 100:.0f}%   "
                   f"|   Light {st['light']:.0f}%   |   Lamp "
-                  f"{'ON' if st['lamp'] else 'OFF'}   |   Slide: "
+                  f"{'ON' if st['lamp'] else 'OFF'}   |   Mode: "
+                  f"{st.get('img_mode', 'bf').upper()}   |   Slide: "
                   f"{slide_name}   |   "
                   + ("SCANNING…" if self.scanning else
-                     "Drag slide map to move stage · Scroll on captures to zoom")))
+                     "Drag slide map to move stage · Scroll on captures to zoom")
+                  + ("   |   " + ", ".join(sorted(self.mocks))
+                     if self.mocks else "")))
 
     def _draw_mini(self):
         cv = self.mini
@@ -1363,6 +1554,40 @@ class CaptureWindow(tk.Toplevel):
         self.st["stage_x"] += dx
         self.st["stage_y"] += dy
         self.draw()
+
+
+class SimpleCaptures(tk.Toplevel):
+    """Novice-friendly capture gallery: double-click to open."""
+
+    def __init__(self, master, app):
+        super().__init__(master)
+        self.app = app
+        self.title("Captured Images")
+        self.geometry("460x420")
+        self.configure(bg=BG)
+        tk.Label(self, text="Captured Images", bg=BG, fg=FG,
+                 font=("Segoe UI", 14, "bold")).pack(pady=(14, 6))
+        self.lst = tk.Listbox(self, bg="#12151b", fg=FG,
+                              selectbackground=ACCENT_DIM,
+                              selectforeground="#eafff8",
+                              highlightthickness=0, bd=0,
+                              font=("Segoe UI", 11), activestyle="none")
+        self.lst.pack(fill="both", expand=True, padx=20, pady=6)
+        for label, _st, _p in app.captures:
+            self.lst.insert("end", label)
+        self.lst.bind("<Double-Button-1>", self._open)
+        tk.Button(self, text="CLOSE", bg="#2a3140", fg=FG, bd=0,
+                  font=("Segoe UI", 10, "bold"), padx=20,
+                  command=self.destroy).pack(pady=12)
+        if not app.captures:
+            self.lst.insert("end", "  No captures yet — use CAPTURE")
+
+    def _open(self, e=None):
+        sel = self.lst.curselection()
+        if not sel or not self.app.captures:
+            return
+        label, st, payload = self.app.captures[sel[0]]
+        CaptureWindow(self, label, st, payload)
 
 
 def _splash(root):
