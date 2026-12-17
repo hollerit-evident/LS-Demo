@@ -996,6 +996,7 @@ class MicroscopeApp:
         self.mocks = set()
         self.zoom = 1.0          # digital zoom on top of the objective
         self.stage_origin = "center"   # "center" (0,0 mid) | "topleft"
+        self.invert_y = False          # flip stage Y axis direction
 
         # branding assets (white/reverse variants for the dark UI)
         self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 120)
@@ -1270,6 +1271,10 @@ class MicroscopeApp:
                               font=F_SMALL, bg=BTN2, fg=DIM,
                               command=self._toggle_origin)
         self.origin_btn.pack(pady=(0, 4))
+        self.invert_y_btn = Btn(lampf, text="Y AXIS: NORMAL", width=12,
+                                bd=0, font=F_SMALL, bg=BTN2, fg=DIM,
+                                command=self._toggle_invert_y)
+        self.invert_y_btn.pack(pady=(0, 4))
         if self.img_logo_sm:
             tk.Label(lampf, image=self.img_logo_sm, bg=PANEL).pack(pady=4)
         else:
@@ -1514,10 +1519,23 @@ class MicroscopeApp:
         self.render()
 
     def _k_y(self, v):
-        # -=up, +=down in both origins (image y grows downward)
+        # -=up, +=down normally; INVERT Y flips the axis direction.
+        # Image y grows downward, so stage_y = H/2 + s*(axis - H/2)
+        # with s=+1 normal / -1 inverted works for both origins.
         _W, H = self._world()
-        y = H / 2 + v if self.stage_origin == "center" else v
+        s = -1.0 if self.invert_y else 1.0
+        if self.stage_origin == "center":
+            y = H / 2 + s * v
+        else:
+            y = H / 2 + s * (v - H / 2)
         self.state["stage_y"] = clamp(y, 0.0, H)
+        self.render()
+
+    def _toggle_invert_y(self):
+        self.invert_y = not self.invert_y
+        self.invert_y_btn.config(
+            text="Y AXIS: INVERTED" if self.invert_y else "Y AXIS: NORMAL")
+        self._sync_knobs()
         self.render()
 
     def _toggle_origin(self):
@@ -1537,20 +1555,22 @@ class MicroscopeApp:
         self.ctl_light.set_pct(st["light"], fire=False)
         self.ctl_coarse.set_pct(self.focus_base * 100.0, fire=False)
         self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
+        s = -1.0 if self.invert_y else 1.0
         if self.stage_origin == "center":
             self.ctl_x.set_signed(True)
             self.ctl_y.set_signed(True)
             self.ctl_x.set_range(W, vmin=-W / 2)
             self.ctl_y.set_range(H, vmin=-H / 2)
             self.ctl_x.set_pct(st["stage_x"] - W / 2, fire=False)
-            self.ctl_y.set_pct(st["stage_y"] - H / 2, fire=False)
+            self.ctl_y.set_pct(s * (st["stage_y"] - H / 2), fire=False)
         else:
             self.ctl_x.set_signed(False)
             self.ctl_y.set_signed(False)
             self.ctl_x.set_range(W, vmin=0)
             self.ctl_y.set_range(H, vmin=0)
             self.ctl_x.set_pct(st["stage_x"], fire=False)
-            self.ctl_y.set_pct(st["stage_y"], fire=False)
+            self.ctl_y.set_pct(H / 2 + s * (st["stage_y"] - H / 2),
+                               fire=False)
 
     def _set_img_mode(self, m):
         self.state["img_mode"] = m
@@ -1815,11 +1835,14 @@ class MicroscopeApp:
         ztxt = f"  ·  {self.zoom:.1f}x dig" if self.zoom != 1.0 else ""
         self.mag_label.config(text=f"{st['mag']}x  ·  {fov_txt}{ztxt}")
         Wd, Hd = self._world()
+        sy_sign = -1.0 if self.invert_y else 1.0
         if self.stage_origin == "center":
-            sx, sy = st["stage_x"] - Wd / 2, st["stage_y"] - Hd / 2
+            sx = st["stage_x"] - Wd / 2
+            sy = sy_sign * (st["stage_y"] - Hd / 2)
             pos = f"X {sx:+.0f}  Y {sy:+.0f}"
         else:
-            pos = f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}"
+            pos = (f"X {st['stage_x']:.0f}  "
+                   f"Y {Hd / 2 + sy_sign * (st['stage_y'] - Hd / 2):.0f}")
         self.state_lbl.config(
             text=(f"{st.get('img_mode', 'bf').upper()} · "
                   f"Light {st['light']:.0f}% · {pos}"))
