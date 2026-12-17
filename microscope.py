@@ -828,6 +828,7 @@ class MicroscopeApp:
         self.captures = []          # list of (label, state, payload)
         self.scanning = False
         self.scan_step_i = 0
+        self._scan_anim_t = -1      # mock scan animation timer (-1 = idle)
 
         self.state = dict(stage_x=WORLD_W / 2, stage_y=WORLD_H / 2,
                           mag=10, focus=0.5, light=100.0, lamp=True,
@@ -935,9 +936,13 @@ class MicroscopeApp:
                   font=("Segoe UI", 8, "bold"), padx=8,
                   command=self._center).pack(side="right")
 
+        # pro-only extras (hidden in simple mode)
+        self.left_extra = tk.Frame(left, bg=PANEL)
+        self.left_extra.pack(fill="x", pady=(0, 4))
+
         # imaging modes
-        self._section(left, "IMAGING MODE")
-        modef = tk.Frame(left, bg=PANEL)
+        self._section(self.left_extra, "IMAGING MODE")
+        modef = tk.Frame(self.left_extra, bg=PANEL)
         modef.pack(fill="x", padx=8, pady=(0, 4))
         self.mode_btns = {}
         for i, (txt, m) in enumerate((("BF", "bf"), ("DIC", "dic"),
@@ -952,8 +957,8 @@ class MicroscopeApp:
         self.mode_btns["bf"].config(bg=ACCENT_DIM, fg="#eafff8")
 
         # advanced mock controls
-        self._section(left, "ADVANCED")
-        adv = tk.Frame(left, bg=PANEL)
+        self._section(self.left_extra, "ADVANCED")
+        adv = tk.Frame(self.left_extra, bg=PANEL)
         adv.pack(fill="x", padx=8, pady=(0, 4))
         for i, name in enumerate(("Z-STACK", "AUTOFOCUS", "PEAKING",
                                   "KÖHLER", "LAMP DIMMER", "TIME-LAPSE",
@@ -963,16 +968,37 @@ class MicroscopeApp:
                       activebackground="#2f3a4d", activeforeground=FG,
                       command=lambda n=name: self._mock(n)
                       ).grid(row=i // 4, column=i % 4, padx=1, pady=1)
-        auxf = tk.Frame(left, bg=PANEL)
+
+        self._section(self.left_extra, "EXTENDED")
+        ext = tk.Frame(self.left_extra, bg=PANEL)
+        ext.pack(fill="x", padx=8, pady=(0, 4))
+        for i, name in enumerate(("DARKFIELD", "FLUORESCENCE", "PHASE RING",
+                                  "SPECIMEN ROT", "AUTO EXP", "EDGE ENH",
+                                  "DECONV", "STITCH", "GRID", "SCALIBAR",
+                                  "CROSSHAIR", "RAW EXPORT", "LIVE VIEW",
+                                  "COLOR ADJ", "SHADING CORR", "FLAT-FIELD",
+                                  "DARK CORR", "MULTI-FOCUS")):
+            tk.Button(ext, text=name, width=9, bd=0,
+                      font=("Segoe UI", 8), bg="#1d2531", fg="#6a7488",
+                      activebackground="#2f3a4d", activeforeground=FG,
+                      command=lambda n=name: self._mock(n)
+                      ).grid(row=i // 6, column=i % 6, padx=1, pady=1)
+
+        auxf = tk.Frame(self.left_extra, bg=PANEL)
         auxf.pack(fill="x", padx=8, pady=(2, 6))
         self.ctl_field = SliderCtl(auxf, "FIELD STOP", self._k_field,
-                                   pct_max=100, length=95)
+                                   pct_max=100, length=70)
         self.ctl_cond = SliderCtl(auxf, "CONDENSER", self._k_cond,
-                                  pct_max=100, length=95)
+                                  pct_max=100, length=70)
         self.ctl_temp = SliderCtl(auxf, "SENSOR °C", self._k_temp,
-                                  pct_max=100, length=95)
-        for c in (self.ctl_field, self.ctl_cond, self.ctl_temp):
-            c.pack(side="left", expand=True, padx=2)
+                                  pct_max=100, length=70)
+        self.ctl_z = SliderCtl(auxf, "Z-DRIVE", self._k_z, pct_max=100,
+                               length=70)
+        self.ctl_bin = SliderCtl(auxf, "BINNING", self._k_bin,
+                                 pct_max=100, length=70)
+        for c in (self.ctl_field, self.ctl_cond, self.ctl_temp,
+                  self.ctl_z, self.ctl_bin):
+            c.pack(side="left", expand=True, padx=1)
 
         # ---- center: viewport ----
         center = tk.Frame(body, bg=BG)
@@ -1052,19 +1078,43 @@ class MicroscopeApp:
                      font=("Segoe UI", 7)).pack()
 
         # simple-mode control bar (hidden in pro mode)
-        self.simple_bar = tk.Frame(center, bg=PANEL, height=96)
+        self.simple_bar = tk.Frame(center, bg=PANEL, height=170)
         sb = self.simple_bar
-        for txt, cmd, col in (("SCAN SLIDE", self._toggle_scan, "#2a3140"),
-                              ("CAPTURE", self._capture, ACCENT_DIM),
-                              ("OPEN CAPTURES", self._open_simple_captures,
-                               "#2a3140"),
-                              ("PRO MODE", lambda: self._set_ui("pro"),
-                               "#3a2a4d")):
-            tk.Button(sb, text=txt, height=2, bd=0,
-                      font=("Segoe UI", 12, "bold"), bg=col, fg="#eafff8",
-                      activebackground=ACCENT, activeforeground="#04241c",
-                      command=cmd).pack(side="left", expand=True,
-                                        padx=10, pady=14)
+        srow = tk.Frame(sb, bg=PANEL)
+        srow.pack(fill="x", padx=8, pady=(10, 4))
+        self.simple_obj_btns = {}
+        for m in OBJECTIVES:
+            b = tk.Button(srow, text=f"{m}x", width=4, bd=0,
+                          font=("Segoe UI", 11, "bold"), bg="#2a3140",
+                          fg=FG, activebackground=ACCENT_DIM,
+                          activeforeground="#eafff8",
+                          command=lambda mm=m: self._set_mag(mm))
+            b.pack(side="left", expand=True, padx=3)
+            self.simple_obj_btns[m] = b
+        brow = tk.Frame(sb, bg=PANEL)
+        brow.pack(fill="x", padx=8, pady=(0, 10))
+        self.btn_scan_simple = tk.Button(
+            brow, text="SCAN SLIDE", height=2, bd=0,
+            font=("Segoe UI", 12, "bold"), bg="#2a3140", fg="#eafff8",
+            activebackground=ACCENT, activeforeground="#04241c",
+            command=self._simple_scan)
+        self.btn_scan_simple.pack(side="left", expand=True, padx=3)
+        tk.Button(brow, text="CAPTURE", height=2, bd=0,
+                  font=("Segoe UI", 12, "bold"), bg=ACCENT_DIM,
+                  fg="#eafff8", activebackground=ACCENT,
+                  activeforeground="#04241c",
+                  command=self._capture).pack(side="left", expand=True,
+                                              padx=3)
+        tk.Button(brow, text="OPEN CAPTURES", height=2, bd=0,
+                  font=("Segoe UI", 12, "bold"), bg="#2a3140",
+                  fg="#eafff8", activebackground=ACCENT_DIM,
+                  command=self._open_simple_captures
+                  ).pack(side="left", expand=True, padx=3)
+        tk.Button(brow, text="PRO MODE", height=2, bd=0,
+                  font=("Segoe UI", 12, "bold"), bg="#3a2a4d",
+                  fg="#eafff8", activebackground="#5a4a7d",
+                  command=lambda: self._set_ui("pro")
+                  ).pack(side="left", expand=True, padx=3)
 
         # ---- right panel: captures ----
         self.right = tk.Frame(body, bg=PANEL, width=230)
@@ -1090,7 +1140,8 @@ class MicroscopeApp:
         self.hist = tk.Canvas(right, width=206, height=54, bg="#12151b",
                               highlightthickness=0)
         self.hist.pack(padx=10, pady=(0, 4))
-        self._draw_hist()
+        self._hist_bars = [10] * 24
+        self._hist_tick()
 
         # export (mock)
         self._section(right, "EXPORT")
@@ -1116,6 +1167,29 @@ class MicroscopeApp:
         tk.Button(pf, text="CAL", width=5, bd=0, bg="#232a38", fg=DIM,
                   font=("Segoe UI", 8),
                   command=lambda: self._mock("CALIBRATE")).pack(side="left")
+
+        # camera controls (mock)
+        self._section(right, "CAMERA")
+        cam = tk.Frame(right, bg=PANEL)
+        cam.pack(fill="x", padx=8, pady=(0, 4))
+        self.ctl_exp = SliderCtl(cam, "EXPOSURE", self._k_exp,
+                                 pct_max=100, length=60)
+        self.ctl_gain = SliderCtl(cam, "GAIN", self._k_gain,
+                                  pct_max=100, length=60)
+        self.ctl_wb = SliderCtl(cam, "WB TEMP", self._k_wb,
+                                pct_max=100, length=60)
+        for c in (self.ctl_exp, self.ctl_gain, self.ctl_wb):
+            c.pack(side="left", expand=True, padx=1)
+
+        # detector / readout (mock)
+        self._section(right, "DETECTOR")
+        det = tk.Frame(right, bg=PANEL)
+        det.pack(fill="x", padx=8, pady=(0, 8))
+        for i, name in enumerate(("sCMOS", "CCD", "EMCCD", "PMT")):
+            tk.Button(det, text=name, width=6, bd=0, bg="#232a38", fg=DIM,
+                      font=("Segoe UI", 8),
+                      command=lambda n=name: self._mock(f"DET {n}")
+                      ).grid(row=0, column=i, padx=1)
 
         # status bar
         self.status = tk.Label(r, text="", bg="#0d0f14", fg=DIM,
@@ -1200,10 +1274,11 @@ class MicroscopeApp:
     def _set_mag(self, m):
         self.state["mag"] = m
         for mm, b in self.obj_btns.items():
-            if mm == m:
-                b.config(bg=ACCENT_DIM, fg="#eafff8")
-            else:
-                b.config(bg="#2a3140", fg=FG)
+            b.config(bg=ACCENT_DIM if mm == m else "#2a3140",
+                     fg="#eafff8" if mm == m else FG)
+        for mm, b in self.simple_obj_btns.items():
+            b.config(bg=ACCENT_DIM if mm == m else "#2a3140",
+                     fg="#eafff8" if mm == m else FG)
         self.render()
 
     def _k_light(self, v):
@@ -1268,18 +1343,46 @@ class MicroscopeApp:
         self.mocks.add("SENSOR TEMP")
         self.render()
 
+    def _k_z(self, v):
+        self.mocks.add("Z-DRIVE")
+        self.render()
+
+    def _k_bin(self, v):
+        self.mocks.add("BINNING")
+        self.render()
+
+    def _k_exp(self, v):
+        self.mocks.add("EXPOSURE")
+        self.render()
+
+    def _k_gain(self, v):
+        self.mocks.add("GAIN")
+        self.render()
+
+    def _k_wb(self, v):
+        self.mocks.add("WB TEMP")
+        self.render()
+
     def _draw_hist(self):
         cv = self.hist
         cv.delete("all")
         w, h = cv.winfo_width(), cv.winfo_height()
         if w < 10 or h < 10:
             return
-        rng = random.Random(7)
-        for i in range(24):
-            bh = rng.randint(4, h - 6)
-            cv.create_rectangle(4 + i * (w - 8) / 24, h - bh,
-                                4 + (i + 1) * (w - 8) / 24 - 2, h - 2,
+        for i, bh in enumerate(self._hist_bars):
+            x0 = 4 + i * (w - 8) / 24
+            x1 = 4 + (i + 1) * (w - 8) / 24 - 2
+            cv.create_rectangle(x0, h - bh, x1, h - 2,
                                 fill="#2f6a58", outline="")
+
+    def _hist_tick(self):
+        """Animate the mock live histogram."""
+        rng = random.Random()
+        for i in range(24):
+            target = rng.randint(6, 48)
+            self._hist_bars[i] = int(self._hist_bars[i] * 0.7 + target * 0.3)
+        self._draw_hist()
+        self.root.after(700, self._hist_tick)
 
     def _set_ui(self, mode):
         self.ui_mode = mode
@@ -1290,11 +1393,12 @@ class MicroscopeApp:
                             fg="#eafff8" if pro else FG)
         if pro:
             self.left.pack(side="left", fill="y", padx=(10, 0), pady=10)
+            self.left_extra.pack(fill="x", pady=(0, 4))
             self.right.pack(side="right", fill="y", padx=(0, 10), pady=10)
             self.console.pack(fill="x", pady=(8, 0))
             self.simple_bar.pack_forget()
         else:
-            self.left.pack_forget()
+            self.left_extra.pack_forget()
             self.right.pack_forget()
             self.console.pack_forget()
             self.simple_bar.pack(fill="x", pady=(8, 0))
@@ -1303,6 +1407,48 @@ class MicroscopeApp:
 
     def _open_simple_captures(self):
         SimpleCaptures(self.root, self)
+
+    # -------------------------------------------------- mock scan animation
+
+    def _simple_scan(self):
+        if self._scan_anim_t >= 0:
+            self._scan_anim_t = -1
+            self.view.delete("scanfx")
+            self.btn_scan_simple.config(text="SCAN SLIDE", bg="#2a3140")
+            self.status.config(text="Scan cancelled")
+            return
+        self._scan_anim_t = 0.0
+        self.btn_scan_simple.config(text="STOP SCAN", bg=RED)
+        self._scan_anim_tick()
+
+    def _scan_anim_tick(self):
+        if self._scan_anim_t < 0:
+            return
+        self._scan_anim_t += 0.04
+        t = self._scan_anim_t
+        if t >= 1.0:
+            self.view.delete("scanfx")
+            self._scan_anim_t = -1
+            self.btn_scan_simple.config(text="SCAN SLIDE", bg="#2a3140")
+            self.status.config(
+                text="Scan complete — captures saved to OPEN CAPTURES")
+            return
+        # sweeping scan line + progress
+        w = self.view.winfo_width()
+        h = self.view.winfo_height()
+        if w > 10 and h > 10:
+            y = t * h
+            self.view.delete("scanfx")
+            self.view.create_line(0, y, w, y, fill="#3fd8b8", width=3,
+                                  tags="scanfx")
+            self.view.create_rectangle(0, max(0, y - 14), w,
+                                       min(h, y + 14), outline="",
+                                       fill="#3fd8b8", stipple="gray75",
+                                       tags="scanfx")
+        pct = int(t * 100)
+        self.status.config(
+            text=f"Scanning slide… {pct}%   (mock scan in progress)")
+        self.root.after(50, self._scan_anim_tick)
 
     def _toggle_lamp(self):
         self.state["lamp"] = not self.state["lamp"]
