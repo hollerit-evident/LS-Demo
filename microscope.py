@@ -6,6 +6,7 @@ zoomable capture viewer.
 """
 
 import math
+import os
 import random
 import tkinter as tk
 from tkinter import font as tkfont
@@ -535,6 +536,38 @@ def rng_off_counter(s):
     return _rng_shape(hash(key) % 9973 + _rng_counters[key] * 131)
 
 
+# ---------------------------------------------------------------- assets
+
+_ASSET_CACHE = {}
+
+
+def _find_asset(filename):
+    """Locate a file anywhere under the repo directory."""
+    if filename in _ASSET_CACHE:
+        return _ASSET_CACHE[filename]
+    base = os.path.dirname(os.path.abspath(__file__))
+    found = None
+    for root, _dirs, files in os.walk(base):
+        if filename in files:
+            found = os.path.join(root, filename)
+            break
+    _ASSET_CACHE[filename] = found
+    return found
+
+
+def _load_logo(filename, factor):
+    """Load a logo PNG and subsample it by an integer factor."""
+    path = _find_asset(filename)
+    if not path:
+        return None
+    try:
+        img = tk.PhotoImage(file=path)
+        img.subsample(factor, factor)
+        return img
+    except tk.TclError:
+        return None
+
+
 # ---------------------------------------------------------------- widgets
 
 BG = "#14171d"
@@ -646,6 +679,11 @@ class MicroscopeApp:
         self.focus_base = 0.5
         self.fine_val = 0.5
 
+        # branding assets (white/reverse variants for the dark UI)
+        self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 10)
+        self.img_logo_sm = _load_logo(
+            "evident-logo-secondary-rgb-rev.png", 14)
+
         self._build()
         self._set_mag(self.state["mag"])
         self._update_slide_info()
@@ -660,8 +698,12 @@ class MicroscopeApp:
         hdr = tk.Frame(r, bg="#0d0f14", height=46)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
-        tk.Label(hdr, text="LS-DEMO", bg="#0d0f14", fg=ACCENT,
-                 font=("Segoe UI", 13, "bold")).pack(side="left", padx=14)
+        if self.img_logo:
+            tk.Label(hdr, image=self.img_logo, bg="#0d0f14").pack(
+                side="left", padx=(14, 8))
+        else:
+            tk.Label(hdr, text="LS-DEMO", bg="#0d0f14", fg=ACCENT,
+                     font=("Segoe UI", 13, "bold")).pack(side="left", padx=14)
         tk.Label(hdr, text="Virtual Microscope", bg="#0d0f14", fg=DIM,
                  font=("Segoe UI", 10)).pack(side="left")
         self.led_power = self._led(hdr, ACCENT)
@@ -780,8 +822,11 @@ class MicroscopeApp:
                                   bg="#2a3140", fg=AMBER,
                                   command=self._toggle_lamp)
         self.lamp_btn.pack(pady=(18, 4))
-        tk.Label(lampf, text="EVIDENT\nLS-Demo", bg=PANEL, fg="#3a4150",
-                 font=("Segoe UI", 7)).pack()
+        if self.img_logo_sm:
+            tk.Label(lampf, image=self.img_logo_sm, bg=PANEL).pack(pady=4)
+        else:
+            tk.Label(lampf, text="EVIDENT\nLS-Demo", bg=PANEL, fg="#3a4150",
+                     font=("Segoe UI", 7)).pack()
 
         # ---- right panel: captures ----
         right = tk.Frame(body, bg=PANEL, width=230)
@@ -1039,6 +1084,10 @@ class CaptureWindow(tk.Toplevel):
         bar = tk.Frame(self, bg=PANEL, height=36)
         bar.pack(fill="x")
         bar.pack_propagate(False)
+        logo = _load_logo("evident-logo-secondary-rgb-rev.png", 16)
+        if logo:
+            self._logo_img = logo
+            tk.Label(bar, image=logo, bg=PANEL).pack(side="left", padx=10)
         tk.Label(bar, text=f"{label}   ·   drag to pan · scroll to zoom",
                  bg=PANEL, fg=DIM, font=("Segoe UI", 9)).pack(side="left", padx=10)
         tk.Button(bar, text="CLOSE", bg="#2a3140", fg=FG, bd=0,
@@ -1077,9 +1126,38 @@ class CaptureWindow(tk.Toplevel):
         self.draw()
 
 
+def _splash(root):
+    """Borderless startup splash with the Evident logo."""
+    path = _find_asset("evident-logo-primary-rgb-rev.png")
+    if not path:
+        return None
+    try:
+        img = tk.PhotoImage(file=path)
+        img.subsample(3, 3)  # 1500x310 -> 500x103
+    except tk.TclError:
+        return None
+    sp = tk.Toplevel(root)
+    sp.overrideredirect(True)
+    sp.configure(bg="#0d0f14")
+    w, h = 600, 260
+    x = root.winfo_screenwidth() // 2 - w // 2
+    y = root.winfo_screenheight() // 2 - h // 2
+    sp.geometry(f"{w}x{h}+{x}+{y}")
+    sp._img = img  # keep reference
+    tk.Label(sp, image=img, bg="#0d0f14").pack(expand=True, pady=(30, 0))
+    tk.Label(sp, text="Virtual Microscope", bg="#0d0f14", fg=DIM,
+             font=("Segoe UI", 12)).pack(pady=6)
+    tk.Label(sp, text="LS-Demo · Life Science Visualization", bg="#0d0f14",
+             fg="#3a4150", font=("Segoe UI", 9)).pack()
+    return sp
+
+
 def main():
     root = tk.Tk()
+    splash = _splash(root)
     MicroscopeApp(root)
+    if splash:
+        root.after(1800, splash.destroy)
     root.mainloop()
 
 
