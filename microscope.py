@@ -801,23 +801,27 @@ class SliderCtl(tk.Frame):
     """Horizontal slider with a click-to-edit value.
 
     unit="%"  -> value is a percent of pct_max (default)
-    unit="px" -> value is in pixels; pct_max is the current range max and
-                  can change via set_range() (the slider itself stays
-                  normalized 0-10000 internally).
+    unit="px" -> value is in pixels; pct_max is the span (max-min) and
+                  vmin the minimum, so signed ranges like -W/2..+W/2 work.
+                  The slider itself stays normalized 0-10000 internally.
     """
 
     NORM_MAX = 10000.0
 
     def __init__(self, master, label, command, pct_max=100, length=120,
-                 unit="%"):
+                 unit="%", vmin=0.0, signed=False):
         super().__init__(master, bg=BG)
         self.command = command
-        self.pct_max = pct_max
+        self.pct_max = pct_max          # span: value range is vmin..vmin+span
+        self.vmin = vmin
         self._px = unit == "px"
-        self._pct = pct_max * 0.5
+        self._pct = vmin + pct_max * 0.5
         self._guard = False
-        self._fmt = (lambda v: f"{v:.0f}") if self._px else \
-            (lambda v: f"{v:.0f}%")
+        if self._px:
+            self._fmt = (lambda v: f"{v:+.0f}") if signed else \
+                (lambda v: f"{v:.0f}")
+        else:
+            self._fmt = lambda v: f"{v:.0f}%"
         tk.Label(self, text=label, bg=BG, fg=DIM,
                  font=F_SMALL).pack()
         row = tk.Frame(self, bg=BG)
@@ -852,24 +856,27 @@ class SliderCtl(tk.Frame):
 
     def _to_slider(self, v):
         if self._px and self.pct_max > 0:
-            return v / self.pct_max * self.NORM_MAX
-        return v
+            return (v - self.vmin) / self.pct_max * self.NORM_MAX
+        return v - self.vmin
 
     def _from_slider(self, v):
         if self._px and self.pct_max > 0:
-            return v / self.NORM_MAX * self.pct_max
-        return v
+            return v / self.NORM_MAX * self.pct_max + self.vmin
+        return v + self.vmin
 
-    def set_range(self, maxv):
-        """Change the maximum value (px mode only)."""
-        self.pct_max = maxv
+    def set_range(self, span, vmin=None):
+        """Change the value span (and optionally the minimum)."""
+        self.pct_max = span
+        if vmin is not None:
+            self.vmin = vmin
         self.set_pct(self._pct, fire=False)
 
     def _refresh_buttons(self):
         self.btn_minus.configure(
-            state="disabled" if self._pct <= 0 else "normal")
+            state="disabled" if self._pct <= self.vmin else "normal")
         self.btn_plus.configure(
-            state="disabled" if self._pct >= self.pct_max else "normal")
+            state="disabled"
+            if self._pct >= self.vmin + self.pct_max else "normal")
 
     def _step_start(self, d):
         self._step(d)
@@ -899,7 +906,7 @@ class SliderCtl(tk.Frame):
             self.command(self._pct)
 
     def set_pct(self, pct, fire=True):
-        self._pct = clamp(pct, 0.0, self.pct_max)
+        self._pct = clamp(pct, self.vmin, self.vmin + self.pct_max)
         self._guard = not fire
         self.var.set(self._to_slider(self._pct))
         self._guard = False
@@ -1208,9 +1215,11 @@ class MicroscopeApp:
         self.ctl_fine = SliderCtl(kn, "FINE", self._k_fine,
                                   pct_max=200, length=130)
         self.ctl_x = SliderCtl(kn, "STAGE X", self._k_x,
-                               pct_max=100, length=130, unit="px")
+                               pct_max=100, length=130, unit="px",
+                               signed=True)
         self.ctl_y = SliderCtl(kn, "STAGE Y", self._k_y,
-                               pct_max=100, length=130, unit="px")
+                               pct_max=100, length=130, unit="px",
+                               signed=True)
         for ctl in (self.ctl_light, self.ctl_coarse, self.ctl_fine,
                     self.ctl_x, self.ctl_y):
             ctl.pack(side="left", expand=True, padx=4, pady=4)
@@ -1458,11 +1467,16 @@ class MicroscopeApp:
         self.render()
 
     def _k_x(self, v):
-        self.state["stage_x"] = clamp(v, 0.0, self._world()[0])
+        # slider reports signed offset from center: -=left, +=right
+        W, _H = self._world()
+        self.state["stage_x"] = clamp(W / 2 + v, 0.0, W)
         self.render()
 
     def _k_y(self, v):
-        self.state["stage_y"] = clamp(v, 0.0, self._world()[1])
+        # -=down (toward top of slide), +=up — canvas y grows downward,
+        # so positive offset moves the stage view up the slide
+        _W, H = self._world()
+        self.state["stage_y"] = clamp(H / 2 - v, 0.0, H)
         self.render()
 
     def _sync_knobs(self):
@@ -1473,10 +1487,10 @@ class MicroscopeApp:
         self.ctl_light.set_pct(st["light"], fire=False)
         self.ctl_coarse.set_pct(self.focus_base * 100.0, fire=False)
         self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
-        self.ctl_x.set_range(W)
-        self.ctl_y.set_range(H)
-        self.ctl_x.set_pct(st["stage_x"], fire=False)
-        self.ctl_y.set_pct(st["stage_y"], fire=False)
+        self.ctl_x.set_range(W, vmin=-W / 2)
+        self.ctl_y.set_range(H, vmin=-H / 2)
+        self.ctl_x.set_pct(st["stage_x"] - W / 2, fire=False)
+        self.ctl_y.set_pct(H / 2 - st["stage_y"], fire=False)
 
     def _set_img_mode(self, m):
         self.state["img_mode"] = m
@@ -1623,8 +1637,17 @@ class MicroscopeApp:
         w = max(self.mini.winfo_width(), 1)
         h = max(self.mini.winfo_height(), 1)
         W, H = self._world()
-        self.state["stage_x"] = clamp(e.x / w * W, 0, W)
-        self.state["stage_y"] = clamp(e.y / h * H, 0, H)
+        if self.mode == "scan" and self.scan_thumb is not None:
+            tw, th = self.scan_thumb.width(), self.scan_thumb.height()
+            ox, oy = (w - tw) // 2, (h - th) // 2
+            sx, sy = tw / W, th / H
+            wx = (e.x - ox) / sx
+            wy = (e.y - oy) / sy
+        else:
+            wx = e.x / w * W
+            wy = e.y / h * H
+        self.state["stage_x"] = clamp(wx, 0, W)
+        self.state["stage_y"] = clamp(wy, 0, H)
         self._sync_knobs()
         self.render()
 
