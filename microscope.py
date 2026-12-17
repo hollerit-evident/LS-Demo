@@ -1157,6 +1157,21 @@ class MicroscopeApp:
                       command=lambda n=name: self._mock(n)
                       ).grid(row=i // 6, column=i % 6, padx=1, pady=1)
 
+        self._section(self.left_extra, "AI & Cloud")
+        ai = tk.Frame(self.left_extra, bg=PANEL)
+        ai.pack(fill="x", padx=8, pady=(0, 4))
+        for i, name in enumerate((
+                "CLOUD SAVE", "AI INFERENCE", "FIND SPECIMEN",
+                "BLEND+STITCH", "SPOT AOI", "CELL ANALYSIS",
+                "KEY AREAS", "AI DIAGNOSIS", "IMS", "STORAGE",
+                "WORKFLOW", "VECTORIZATION", "TELEMETRY",
+                "REMOTE MON", "QC", "INLINE QA")):
+            Btn(ai, text=name, width=11, bd=0,
+                      font=F_MICRO, bg="#233247", fg="#8fb8e8",
+                      activebackground="#2f3a4d", activeforeground=FG,
+                      command=lambda n=name: self._mock(n)
+                      ).grid(row=i // 6, column=i % 6, padx=1, pady=1)
+
         auxf = tk.Frame(self.left_extra, bg=PANEL)
         auxf.pack(fill="x", padx=8, pady=(2, 6))
         self.ctl_field = SliderCtl(auxf, "FIELD STOP", self._k_field,
