@@ -51,8 +51,10 @@ def graymix(c, t):
 
 WORLD_W, WORLD_H = 16000.0, 10000.0
 FOV = {4: 6000.0, 10: 2400.0, 40: 600.0, 100: 240.0}
-# image scans: fraction of image width shown per objective
-SCAN_FOV = {4: 1.0, 10: 0.5, 40: 0.18, 100: 0.07}
+# image scans: fraction of image width shown per objective.
+# 4x uses 0.85 (not 1.0) so the stage can still pan horizontally —
+# at 1.0 the full width is visible and X movement clamps to center.
+SCAN_FOV = {4: 0.85, 10: 0.5, 40: 0.18, 100: 0.07}
 SCAN_UM_PER_PX = 0.5  # nominal scale for the scale bar
 OBJECTIVES = (4, 10, 40, 100)
 SCALE_STEPS = (10, 20, 50, 100, 200, 500, 1000, 2000)
