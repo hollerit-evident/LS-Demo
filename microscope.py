@@ -1140,8 +1140,7 @@ class MicroscopeApp:
         self.hist = tk.Canvas(right, width=206, height=54, bg="#12151b",
                               highlightthickness=0)
         self.hist.pack(padx=10, pady=(0, 4))
-        self._hist_bars = [10] * 24
-        self._hist_tick()
+        self._draw_hist()
 
         # export (mock)
         self._section(right, "EXPORT")
@@ -1369,20 +1368,13 @@ class MicroscopeApp:
         w, h = cv.winfo_width(), cv.winfo_height()
         if w < 10 or h < 10:
             return
-        for i, bh in enumerate(self._hist_bars):
+        rng = random.Random(7)
+        for i in range(24):
+            bh = rng.randint(4, h - 6)
             x0 = 4 + i * (w - 8) / 24
             x1 = 4 + (i + 1) * (w - 8) / 24 - 2
             cv.create_rectangle(x0, h - bh, x1, h - 2,
                                 fill="#2f6a58", outline="")
-
-    def _hist_tick(self):
-        """Animate the mock live histogram."""
-        rng = random.Random()
-        for i in range(24):
-            target = rng.randint(6, 48)
-            self._hist_bars[i] = int(self._hist_bars[i] * 0.7 + target * 0.3)
-        self._draw_hist()
-        self.root.after(700, self._hist_tick)
 
     def _set_ui(self, mode):
         self.ui_mode = mode
