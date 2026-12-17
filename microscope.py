@@ -1145,7 +1145,17 @@ class MicroscopeApp:
         self.sz_y = SliderCtl(sz, "STAGE Y", self._k_y,
                               pct_max=100, length=200, unit="px",
                               signed=True, bg=ELEV)
-        self.sz_y.pack(fill="x", padx=10, pady=(1, 8))
+        self.sz_y.pack(fill="x", padx=10, pady=(1, 4))
+        tf = tk.Frame(sz, bg=ELEV)
+        tf.pack(fill="x", padx=10, pady=(0, 8))
+        self.sz_origin_btn = Btn(tf, text="0,0 CENTER", width=10, bd=0,
+                                 font=F_MICRO, bg=BTN3, fg=DIM,
+                                 command=self._toggle_origin)
+        self.sz_origin_btn.pack(side="left", expand=True, padx=1)
+        self.sz_iy_btn = Btn(tf, text="Y AXIS", width=10, bd=0,
+                             font=F_MICRO, bg=BTN3, fg=DIM,
+                             command=self._toggle_invert_y)
+        self.sz_iy_btn.pack(side="left", expand=True, padx=1)
 
         # pro-only extras (hidden in simple mode)
         self.left_extra = ctk.CTkFrame(left, fg_color=PANEL,
@@ -1564,16 +1574,26 @@ class MicroscopeApp:
     def _toggle_invert_y(self):
         self.invert_y = not self.invert_y
         self.invert_y_btn.config(
-            text="Y AXIS: INVERTED" if self.invert_y else "Y AXIS: NORMAL")
+            text="Y AXIS: INVERTED" if self.invert_y else "Y AXIS: NORMAL",
+            fg=ACCENT if self.invert_y else DIM)
+        if getattr(self, "sz_iy_btn", None) is not None:
+            self.sz_iy_btn.config(
+                text="Y INVERTED" if self.invert_y else "Y AXIS",
+                fg=ACCENT if self.invert_y else DIM)
         self._sync_knobs()
         self.render()
 
     def _toggle_origin(self):
         self.stage_origin = ("topleft" if self.stage_origin == "center"
                              else "center")
+        active = self.stage_origin == "topleft"
         self.origin_btn.config(
-            text=("0,0 AT TOP LEFT" if self.stage_origin == "topleft"
-                  else "0,0 AT CENTER"))
+            text=("0,0 AT TOP LEFT" if active else "0,0 AT CENTER"),
+            fg=ACCENT if active else DIM)
+        if getattr(self, "sz_origin_btn", None) is not None:
+            self.sz_origin_btn.config(
+                text="0,0 TOP LEFT" if active else "0,0 CENTER",
+                fg=ACCENT if active else DIM)
         self._sync_knobs()
         self.render()
 
@@ -1619,6 +1639,13 @@ class MicroscopeApp:
             b.config(fg_color=ACCENT_DIM if active else BTN2,
                      text_color="#eaf2fb" if active else FG)
         self.sz_zlbl.config(text=f"{self.zoom:.2f}x")
+        active = self.stage_origin == "topleft"
+        self.sz_origin_btn.config(
+            text="0,0 TOP LEFT" if active else "0,0 CENTER",
+            fg=ACCENT if active else DIM)
+        self.sz_iy_btn.config(
+            text="Y INVERTED" if self.invert_y else "Y AXIS",
+            fg=ACCENT if self.invert_y else DIM)
 
     def _set_img_mode(self, m):
         self.state["img_mode"] = m
