@@ -811,8 +811,9 @@ class SliderCtl(tk.Frame):
     NORM_MAX = 10000.0
 
     def __init__(self, master, label, command, pct_max=100, length=120,
-                 unit="%", vmin=0.0, signed=False):
-        super().__init__(master, bg=BG)
+                 unit="%", vmin=0.0, signed=False, bg=BG):
+        super().__init__(master, bg=bg)
+        self._bg = bg
         self.command = command
         self.pct_max = pct_max          # span: value range is vmin..vmin+span
         self.vmin = vmin
@@ -821,9 +822,9 @@ class SliderCtl(tk.Frame):
         self._guard = False
         self._signed = signed
         self._refresh_fmt()
-        tk.Label(self, text=label, bg=BG, fg=DIM,
+        tk.Label(self, text=label, bg=self._bg, fg=DIM,
                  font=F_SMALL).pack()
-        row = tk.Frame(self, bg=BG)
+        row = tk.Frame(self, bg=self._bg)
         row.pack()
         btn_kw = dict(width=30, height=30, corner_radius=8,
                       fg_color=BTN2, text_color=FG,
@@ -844,7 +845,7 @@ class SliderCtl(tk.Frame):
             command=self._on_scale)
         self._slider.pack(side="left", padx=6)
         self.btn_plus.pack(side="left", padx=(6, 0))
-        self.val = tk.Label(self, text=self._fmt(self._pct), bg=BG,
+        self.val = tk.Label(self, text=self._fmt(self._pct), bg=self._bg,
                             fg=ACCENT, font=F_MED,
                             cursor="xterm")
         self.val.pack()
@@ -997,7 +998,6 @@ class MicroscopeApp:
         self.zoom = 1.0          # digital zoom on top of the objective
         self.stage_origin = "center"   # "center" (0,0 mid) | "topleft"
         self.invert_y = False          # flip stage Y axis direction
-        self.zoom_win = None           # simple-mode Zoom & Stage window
 
         # branding assets (white/reverse variants for the dark UI)
         self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 120)
@@ -1070,7 +1070,8 @@ class MicroscopeApp:
                                      selectbackground=ACCENT_DIM,
                                      selectforeground="#eaf2fb",
                                      highlightthickness=0, bd=0,
-                                     font=F_BODY, activestyle="none")
+                                     font=F_BODY, activestyle="none",
+                                     height=7)
         self._sep_idx = -1
         for name, stain, *_ in self.slides:
             self.slide_list.insert("end", f"{name}  ·  {stain}")
@@ -1108,6 +1109,43 @@ class MicroscopeApp:
         Btn(stagef, text="CENTER", bg=BTN, fg=FG, bd=0,
                   font=F_SMALL, padx=8,
                   command=self._center).pack(side="right")
+
+        # simple-mode zoom & stage panel (hidden in pro mode)
+        self.simple_zoom = ctk.CTkFrame(left, fg_color=ELEV,
+                                        corner_radius=10, border_width=1,
+                                        border_color=EDGE)
+        sz = self.simple_zoom
+        tk.Label(sz, text="ZOOM & STAGE", bg=ELEV, fg=DIM,
+                 font=F_SMALL).pack(anchor="w", padx=10, pady=(8, 2))
+        of = tk.Frame(sz, bg=ELEV)
+        of.pack(fill="x", padx=10, pady=2)
+        self.sz_obj_btns = {}
+        for m in OBJECTIVES:
+            b = Btn(of, text=f"{m}x", width=4, bd=0, font=F_HEAD,
+                    bg=BTN2, fg=FG, command=lambda mm=m: self._set_mag(mm))
+            b.pack(side="left", expand=True, padx=1)
+            self.sz_obj_btns[m] = b
+        zf = tk.Frame(sz, bg=ELEV)
+        zf.pack(fill="x", padx=10, pady=2)
+        Btn(zf, text="\u2212", width=3, bd=0, font=F_HEAD, bg=BTN2,
+            fg=FG, command=lambda: self._zoom_by(1 / 1.12)
+            ).pack(side="left", padx=(0, 4))
+        self.sz_zlbl = tk.Label(zf, text="1.00x", bg=ELEV, fg=ACCENT,
+                                font=F_MED, width=7)
+        self.sz_zlbl.pack(side="left", padx=2)
+        Btn(zf, text="+", width=3, bd=0, font=F_HEAD, bg=BTN2,
+            fg=FG, command=lambda: self._zoom_by(1.12)
+            ).pack(side="left", padx=(4, 0))
+        Btn(zf, text="1x", width=3, bd=0, font=F_SMALL, bg=BTN3,
+            fg=DIM, command=self._zoom_reset).pack(side="right")
+        self.sz_x = SliderCtl(sz, "STAGE X", self._k_x,
+                              pct_max=100, length=200, unit="px",
+                              signed=True, bg=ELEV)
+        self.sz_x.pack(fill="x", padx=10, pady=1)
+        self.sz_y = SliderCtl(sz, "STAGE Y", self._k_y,
+                              pct_max=100, length=200, unit="px",
+                              signed=True, bg=ELEV)
+        self.sz_y.pack(fill="x", padx=10, pady=(1, 8))
 
         # pro-only extras (hidden in simple mode)
         self.left_extra = ctk.CTkFrame(left, fg_color=PANEL,
@@ -1287,23 +1325,9 @@ class MicroscopeApp:
                                        corner_radius=14, border_width=1,
                                        border_color=EDGE)
         sb = self.simple_bar
-        self.simple_obj_btns = {}   # objectives now live in Zoom window
-        trow = tk.Frame(sb, bg=PANEL)
-        trow.pack(fill="x", padx=8, pady=(10, 4))
-        Btn(trow, text="ZOOM & STAGE", height=2, bd=0,
-                  font=("Segoe UI", 12, "bold"), bg=BTN2, fg=FG,
-                  activebackground=ACCENT_HOVER,
-                  activeforeground=ON_ACCENT,
-                  command=self._open_zoom_window
-                  ).pack(side="left", expand=True, padx=(0, 3))
-        Btn(trow, text="PRO MODE", height=2, bd=0,
-                  font=("Segoe UI", 12, "bold"), bg=ACCENT_DIM,
-                  fg="#eaf2fb", activebackground=ACCENT,
-                  activeforeground=ON_ACCENT,
-                  command=lambda: self._set_ui("pro")
-                  ).pack(side="left", expand=True, padx=(3, 0))
+        self.simple_obj_btns = {}   # objectives live in Zoom & Stage panel
         brow = tk.Frame(sb, bg=PANEL)
-        brow.pack(fill="x", padx=8, pady=(0, 10))
+        brow.pack(fill="x", padx=8, pady=(10, 10))
         self.btn_scan_simple = Btn(
             brow, text="Start Scan", height=2, bd=0,
             font=("Segoe UI", 12, "bold"), bg=ACCENT, fg=ON_ACCENT,
@@ -1321,6 +1345,12 @@ class MicroscopeApp:
                   activebackground=ACCENT_DIM,
                   activeforeground="#eaf2fb",
                   command=self._open_simple_captures
+                  ).pack(side="left", expand=True, padx=3)
+        Btn(brow, text="Pro Mode", height=2, bd=0,
+                  font=("Segoe UI", 12, "bold"), bg=ACCENT_DIM,
+                  fg="#eaf2fb", activebackground=ACCENT,
+                  activeforeground=ON_ACCENT,
+                  command=lambda: self._set_ui("pro")
                   ).pack(side="left", expand=True, padx=3)
 
         # ---- right panel: captures ----
@@ -1580,9 +1610,15 @@ class MicroscopeApp:
             cy.set_pct(H / 2 + s * (st["stage_y"] - H / 2), fire=False)
 
     def _sync_zoom_win(self):
-        w = getattr(self, "zoom_win", None)
-        if w is not None and w.winfo_exists():
-            w.sync()
+        """Refresh the simple-mode Zoom & Stage panel controls."""
+        if getattr(self, "sz_x", None) is None:
+            return
+        self._sync_stage_pair(self.sz_x, self.sz_y)
+        for mm, b in self.sz_obj_btns.items():
+            active = mm == self.state["mag"]
+            b.config(fg_color=ACCENT_DIM if active else BTN2,
+                     text_color="#eaf2fb" if active else FG)
+        self.sz_zlbl.config(text=f"{self.zoom:.2f}x")
 
     def _set_img_mode(self, m):
         self.state["img_mode"] = m
@@ -1657,10 +1693,12 @@ class MicroscopeApp:
             self.right.pack(side="right", fill="y", padx=(0, 10), pady=10)
             self.console.pack(fill="x", pady=(8, 0))
             self.simple_bar.pack_forget()
+            self.simple_zoom.pack_forget()
         else:
             self.left_extra.pack_forget()
             self.right.pack_forget()
             self.console.pack_forget()
+            self.simple_zoom.pack(fill="x", padx=8, pady=(4, 0))
             self.simple_bar.pack(fill="x", pady=(8, 0))
         self.root.update_idletasks()
         self.render()
@@ -1740,11 +1778,10 @@ class MicroscopeApp:
         self._sync_zoom_win()
         self.render()
 
-    def _open_zoom_window(self):
-        if self.zoom_win is not None and self.zoom_win.winfo_exists():
-            self.zoom_win.lift()
-            return
-        self.zoom_win = ZoomWindow(self.root, self)
+    def _zoom_reset(self):
+        self.zoom = 1.0
+        self._sync_zoom_win()
+        self.render()
 
     def _mini_click(self, e):
         w = max(self.mini.winfo_width(), 1)
@@ -2008,78 +2045,6 @@ class CaptureWindow(ctk.CTkToplevel):
         self.st["stage_x"] += dx
         self.st["stage_y"] += dy
         self.draw()
-
-
-class ZoomWindow(ctk.CTkToplevel):
-    """Simple-mode zoom & stage panel: objectives, stage sliders,
-    center, and digital zoom — all in one coherent window."""
-
-    def __init__(self, master, app):
-        super().__init__(master)
-        self.app = app
-        self.title("Zoom & Stage")
-        self.geometry("380x420")
-        self.configure(bg=BG)
-        self.protocol("WM_DELETE_WINDOW", self._close)
-
-        body = tk.Frame(self, bg=BG)
-        body.pack(fill="both", expand=True, padx=16, pady=14)
-
-        tk.Label(body, text="Magnification", bg=BG, fg=DIM,
-                 font=F_SMALL).pack(anchor="w", pady=(0, 4))
-        of = tk.Frame(body, bg=BG)
-        of.pack(fill="x", pady=(0, 12))
-        self.obj_btns = {}
-        for m in OBJECTIVES:
-            b = Btn(of, text=f"{m}x", width=4, bd=0, font=F_HEAD,
-                    bg=BTN, fg=FG, command=lambda mm=m: app._set_mag(mm))
-            b.pack(side="left", expand=True, padx=2)
-            self.obj_btns[m] = b
-
-        tk.Label(body, text="Digital Zoom", bg=BG, fg=DIM,
-                 font=F_SMALL).pack(anchor="w", pady=(0, 4))
-        zf = tk.Frame(body, bg=BG)
-        zf.pack(fill="x", pady=(0, 12))
-        Btn(zf, text="\u2212", width=3, bd=0, font=F_HEAD, bg=BTN2,
-            fg=FG, command=lambda: app._zoom_by(1 / 1.12)
-            ).pack(side="left", padx=(0, 6))
-        self.zlbl = tk.Label(zf, text="1.00x", bg=BG, fg=ACCENT,
-                             font=F_MED, width=7)
-        self.zlbl.pack(side="left", padx=4)
-        Btn(zf, text="+", width=3, bd=0, font=F_HEAD, bg=BTN2,
-            fg=FG, command=lambda: app._zoom_by(1.12)
-            ).pack(side="left", padx=(6, 0))
-        Btn(zf, text="1x", width=3, bd=0, font=F_SMALL, bg=BTN3,
-            fg=DIM, command=lambda: setattr(app, "zoom", 1.0)
-            or app._zoom_by(1.0)).pack(side="right")
-
-        tk.Label(body, text="Stage Position (px)", bg=BG, fg=DIM,
-                 font=F_SMALL).pack(anchor="w", pady=(0, 4))
-        self.ctl_x = SliderCtl(body, "STAGE X", app._k_x,
-                               pct_max=100, length=300, unit="px",
-                               signed=True)
-        self.ctl_x.pack(fill="x", pady=2)
-        self.ctl_y = SliderCtl(body, "STAGE Y", app._k_y,
-                               pct_max=100, length=300, unit="px",
-                               signed=True)
-        self.ctl_y.pack(fill="x", pady=2)
-
-        Btn(body, text="Center Stage", width=14, bd=0, font=F_HEAD,
-            bg=BTN, fg=FG, command=app._center).pack(pady=(12, 0))
-        self.sync()
-
-    def sync(self):
-        """Refresh sliders, objective highlight and zoom readout."""
-        self.app._sync_stage_pair(self.ctl_x, self.ctl_y)
-        for mm, b in self.obj_btns.items():
-            active = mm == self.app.state["mag"]
-            b.config(fg_color=ACCENT_DIM if active else BTN,
-                     text_color="#eaf2fb" if active else FG)
-        self.zlbl.config(text=f"{self.app.zoom:.2f}x")
-
-    def _close(self):
-        self.app.zoom_win = None
-        self.destroy()
 
 
 class SimpleCaptures(ctk.CTkToplevel):
