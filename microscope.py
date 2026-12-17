@@ -1142,6 +1142,7 @@ class MicroscopeApp:
         self.hist = tk.Canvas(right, width=206, height=54, bg="#12151b",
                               highlightthickness=0)
         self.hist.pack(padx=10, pady=(0, 4))
+        self.hist.bind("<Configure>", lambda e: self._draw_hist())
         self._draw_hist()
 
         # export (mock)
