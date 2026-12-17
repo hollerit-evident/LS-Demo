@@ -700,87 +700,84 @@ AMBER = "#e8b45a"
 RED = "#e05a5a"
 
 
-class Knob(tk.Canvas):
-    """Rotary knob control. value in [0,1]."""
+class SliderCtl(tk.Frame):
+    """Horizontal slider with a click-to-edit percent value."""
 
-    def __init__(self, master, label, command=None, size=64,
-                 pct_max=100, **kw):
-        super().__init__(master, width=size, height=size + 34,
-                         bg=BG, highlightthickness=0, **kw)
-        self._label = label
-        self.pct_max = pct_max
-        self.value = 0.5
+    def __init__(self, master, label, command, pct_max=100, length=120):
+        super().__init__(master, bg=BG)
         self.command = command
-        self.size = size
-        self._drag_y = None
-        self._drag_v = None
-        self.bind("<ButtonPress-1>", self._press)
-        self.bind("<B1-Motion>", self._drag)
-        self.bind("<ButtonRelease-1>", self._release)
-        self.bind("<MouseWheel>", self._wheel)
-        self._draw()
+        self.pct_max = pct_max
+        self._pct = pct_max * 0.5
+        self._guard = False
+        tk.Label(self, text=label, bg=BG, fg=DIM,
+                 font=("Segoe UI", 8, "bold")).pack()
+        self.var = tk.DoubleVar(value=self._pct)
+        tk.Scale(self, from_=0, to=pct_max, variable=self.var,
+                 orient="horizontal", length=length, showvalue=False,
+                 bg=BG, fg=FG, troughcolor="#232833",
+                 highlightthickness=0, bd=0, sliderrelief="flat",
+                 activebackground=ACCENT, command=self._on_scale,
+                 resolution=0.5).pack(pady=2)
+        self.val = tk.Label(self, text=f"{self._pct:.0f}%", bg=BG,
+                            fg=ACCENT, font=("Segoe UI", 9, "bold"),
+                            cursor="xterm")
+        self.val.pack()
+        self.val.bind("<Button-1>", self._edit)
+        self._entry = None
 
-    def _angle(self):
-        return -135 + self.value * 270
-
-    def _draw(self):
-        self.delete("all")
-        s = self.size
-        c = s / 2
-        r = s / 2 - 6
-        # body
-        self.create_oval(c - r, c - r, c + r, c + r,
-                         fill="#232833", outline="#3a4150", width=2)
-        self.create_oval(c - r + 5, c - r + 5, c + r - 5, c + r - 5,
-                         fill="#2c3240", outline="#454e60", width=1)
-        # ticks
-        for i in range(11):
-            a = math.radians(-135 + i * 27)
-            x1 = c + math.cos(a) * (r - 2)
-            y1 = c + math.sin(a) * (r - 2)
-            x2 = c + math.cos(a) * (r + 2)
-            y2 = c + math.sin(a) * (r + 2)
-            self.create_line(x1, y1, x2, y2, fill="#4a5264")
-        # pointer
-        a = math.radians(self._angle())
-        px = c + math.cos(a) * (r - 8)
-        py = c + math.sin(a) * (r - 8)
-        self.create_line(c, c, px, py, fill=ACCENT, width=3)
-        self.create_oval(c - 3, c - 3, c + 3, c + 3, fill=ACCENT)
-        # label + value
-        self.create_text(c, s + 8, text=self._label,
-                         fill=DIM, font=("Segoe UI", 8))
-        self.create_text(c, s + 21, text=f"{self.value * self.pct_max:.0f}%",
-                         fill=ACCENT, font=("Segoe UI", 8, "bold"))
-
-    def set_label(self, text):
-        self._label = text
-        self._draw()
-
-    _label = ""
-
-    def set(self, v, fire=True):
-        self.value = clamp(v, 0.0, 1.0)
-        self._draw()
-        if fire and self.command:
-            self.command(self.value * self.pct_max)
-
-    def _press(self, e):
-        self._drag_y = e.y
-        self._drag_v = self.value
-
-    def _drag(self, e):
-        if self._drag_y is None:
+    def _on_scale(self, v):
+        if self._guard:
             return
-        dv = (self._drag_y - e.y) / 130.0
-        self.set(self._drag_v + dv)
+        self._pct = float(v)
+        self.val.config(text=f"{self._pct:.0f}%")
+        if self.command:
+            self.command(self._pct)
 
-    def _release(self, e):
-        self._drag_y = None
-        self._drag_v = None
+    def set_pct(self, pct, fire=True):
+        self._pct = clamp(pct, 0.0, self.pct_max)
+        self._guard = not fire
+        self.var.set(self._pct)
+        self._guard = False
+        self.val.config(text=f"{self._pct:.0f}%")
+        if fire and self.command:
+            self.command(self._pct)
 
-    def _wheel(self, e):
-        self.set(self.value + (0.05 if e.delta > 0 else -0.05))
+    def _edit(self, e):
+        if self._entry is not None:
+            return
+        self.val.pack_forget()
+        ent = tk.Entry(self, width=6, font=("Segoe UI", 9, "bold"),
+                       bg="#12151b", fg=ACCENT, justify="center",
+                       bd=1, relief="solid")
+        ent.insert(0, f"{self._pct:.0f}")
+        ent.select_range(0, "end")
+        ent.pack()
+        self._entry = ent
+        ent.focus_set()
+        ent.bind("<Return>", self._commit)
+        ent.bind("<FocusOut>", self._commit)
+        ent.bind("<Escape>", self._cancel)
+
+    def _commit(self, e=None):
+        ent = self._entry
+        if ent is None:
+            return
+        self._entry = None
+        try:
+            pct = float(ent.get().strip().rstrip("%"))
+        except ValueError:
+            pct = self._pct
+        ent.destroy()
+        self.val.pack()
+        self.set_pct(pct)
+
+    def _cancel(self, e=None):
+        ent = self._entry
+        if ent is None:
+            return
+        self._entry = None
+        ent.destroy()
+        self.val.pack()
 
 
 class MicroscopeApp:
@@ -935,22 +932,20 @@ class MicroscopeApp:
         # knobs
         kn = tk.Frame(console, bg=PANEL)
         kn.pack(side="left", fill="both", expand=True, padx=8)
-        self.kn_light = Knob(kn, "LIGHT", self._k_light, size=58,
-                             pct_max=200)
-        self.kn_coarse = Knob(kn, "COARSE", self._k_coarse, size=58,
-                              pct_max=100)
-        self.kn_fine = Knob(kn, "FINE", self._k_fine, size=58,
-                            pct_max=200)
-        self.kn_x = Knob(kn, "STAGE X", self._k_x, size=58, pct_max=100)
-        self.kn_y = Knob(kn, "STAGE Y", self._k_y, size=58, pct_max=100)
-        for i, k in enumerate((self.kn_light, self.kn_coarse,
-                               self.kn_fine, self.kn_x, self.kn_y)):
-            k.pack(side="left", expand=True, padx=4, pady=4)
-        self.kn_light.set(0.5, fire=False)
-        self.kn_coarse.set(0.5, fire=False)
-        self.kn_fine.set(0.5, fire=False)
-        self.kn_x.set(0.5, fire=False)
-        self.kn_y.set(0.5, fire=False)
+        self.ctl_light = SliderCtl(kn, "LIGHT", self._k_light,
+                                   pct_max=200, length=130)
+        self.ctl_coarse = SliderCtl(kn, "COARSE", self._k_coarse,
+                                    pct_max=100, length=130)
+        self.ctl_fine = SliderCtl(kn, "FINE", self._k_fine,
+                                  pct_max=200, length=130)
+        self.ctl_x = SliderCtl(kn, "STAGE X", self._k_x,
+                               pct_max=100, length=130)
+        self.ctl_y = SliderCtl(kn, "STAGE Y", self._k_y,
+                               pct_max=100, length=130)
+        for ctl in (self.ctl_light, self.ctl_coarse, self.ctl_fine,
+                    self.ctl_x, self.ctl_y):
+            ctl.pack(side="left", expand=True, padx=4, pady=4)
+        self._sync_knobs()
 
         lampf = tk.Frame(console, bg=PANEL)
         lampf.pack(side="right", fill="y", padx=12)
@@ -1099,11 +1094,11 @@ class MicroscopeApp:
         W, H = self._world()
         self.focus_base = st["focus"]
         self.fine_val = 1.0
-        self.kn_light.set(st["light"] / 200.0, fire=False)
-        self.kn_coarse.set(self.focus_base, fire=False)
-        self.kn_fine.set(0.5, fire=False)
-        self.kn_x.set(st["stage_x"] / W, fire=False)
-        self.kn_y.set(st["stage_y"] / H, fire=False)
+        self.ctl_light.set_pct(st["light"], fire=False)
+        self.ctl_coarse.set_pct(self.focus_base * 100.0, fire=False)
+        self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
+        self.ctl_x.set_pct(st["stage_x"] / W * 100.0, fire=False)
+        self.ctl_y.set_pct(st["stage_y"] / H * 100.0, fire=False)
 
     def _toggle_lamp(self):
         self.state["lamp"] = not self.state["lamp"]
