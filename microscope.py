@@ -336,7 +336,7 @@ def draw_scan(cv, st, img, zoom=1.0, ui=False):
 
     lamp = st.get("lamp", True)
     lv = (st["light"] / 100.0) if lamp else 0.05
-    bright = 0.3 + 0.9 * lv
+    bright = 0.3 + 0.7 * lv
     region = ImageEnhance.Brightness(region).enhance(bright)
     region = ImageEnhance.Contrast(region).enhance(0.95 + 0.15 * lv)
 
@@ -703,10 +703,12 @@ RED = "#e05a5a"
 class Knob(tk.Canvas):
     """Rotary knob control. value in [0,1]."""
 
-    def __init__(self, master, label, command=None, size=64, **kw):
-        super().__init__(master, width=size, height=size + 18,
+    def __init__(self, master, label, command=None, size=64,
+                 pct_max=100, **kw):
+        super().__init__(master, width=size, height=size + 34,
                          bg=BG, highlightthickness=0, **kw)
         self._label = label
+        self.pct_max = pct_max
         self.value = 0.5
         self.command = command
         self.size = size
@@ -745,9 +747,11 @@ class Knob(tk.Canvas):
         py = c + math.sin(a) * (r - 8)
         self.create_line(c, c, px, py, fill=ACCENT, width=3)
         self.create_oval(c - 3, c - 3, c + 3, c + 3, fill=ACCENT)
-        # label
-        self.create_text(c, s + 9, text=self._label,
+        # label + value
+        self.create_text(c, s + 8, text=self._label,
                          fill=DIM, font=("Segoe UI", 8))
+        self.create_text(c, s + 21, text=f"{self.value * self.pct_max:.0f}%",
+                         fill=ACCENT, font=("Segoe UI", 8, "bold"))
 
     def set_label(self, text):
         self._label = text
@@ -759,7 +763,7 @@ class Knob(tk.Canvas):
         self.value = clamp(v, 0.0, 1.0)
         self._draw()
         if fire and self.command:
-            self.command(self.value)
+            self.command(self.value * self.pct_max)
 
     def _press(self, e):
         self._drag_y = e.y
@@ -768,7 +772,7 @@ class Knob(tk.Canvas):
     def _drag(self, e):
         if self._drag_y is None:
             return
-        dv = (self._drag_y - e.y) / 160.0
+        dv = (self._drag_y - e.y) / 130.0
         self.set(self._drag_v + dv)
 
     def _release(self, e):
@@ -801,9 +805,9 @@ class MicroscopeApp:
         self.scan_step_i = 0
 
         self.state = dict(stage_x=WORLD_W / 2, stage_y=WORLD_H / 2,
-                          mag=10, focus=0.5, light=0.75, lamp=True)
+                          mag=10, focus=0.5, light=100.0, lamp=True)
         self.focus_base = 0.5
-        self.fine_val = 0.5
+        self.fine_val = 1.0
 
         # branding assets (white/reverse variants for the dark UI)
         self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 10)
@@ -931,15 +935,18 @@ class MicroscopeApp:
         # knobs
         kn = tk.Frame(console, bg=PANEL)
         kn.pack(side="left", fill="both", expand=True, padx=8)
-        self.kn_light = Knob(kn, "LIGHT", self._k_light, size=58)
-        self.kn_coarse = Knob(kn, "COARSE", self._k_coarse, size=58)
-        self.kn_fine = Knob(kn, "FINE", self._k_fine, size=58)
-        self.kn_x = Knob(kn, "STAGE X", self._k_x, size=58)
-        self.kn_y = Knob(kn, "STAGE Y", self._k_y, size=58)
+        self.kn_light = Knob(kn, "LIGHT", self._k_light, size=58,
+                             pct_max=200)
+        self.kn_coarse = Knob(kn, "COARSE", self._k_coarse, size=58,
+                              pct_max=100)
+        self.kn_fine = Knob(kn, "FINE", self._k_fine, size=58,
+                            pct_max=200)
+        self.kn_x = Knob(kn, "STAGE X", self._k_x, size=58, pct_max=100)
+        self.kn_y = Knob(kn, "STAGE Y", self._k_y, size=58, pct_max=100)
         for i, k in enumerate((self.kn_light, self.kn_coarse,
                                self.kn_fine, self.kn_x, self.kn_y)):
             k.pack(side="left", expand=True, padx=4, pady=4)
-        self.kn_light.set(0.75, fire=False)
+        self.kn_light.set(0.5, fire=False)
         self.kn_coarse.set(0.5, fire=False)
         self.kn_fine.set(0.5, fire=False)
         self.kn_x.set(0.5, fire=False)
@@ -1026,7 +1033,7 @@ class MicroscopeApp:
         self.slide_idx = idx
         self.state["focus"] = 0.5
         self.focus_base = 0.5
-        self.fine_val = 0.5
+        self.fine_val = 1.0
         if idx < self.n_spec:
             self.mode = "spec"
             self.state["mag"] = 10
@@ -1063,38 +1070,38 @@ class MicroscopeApp:
         self.render()
 
     def _k_light(self, v):
-        self.state["light"] = v
+        self.state["light"] = v  # percent, 0-200
         self.render()
 
     def _k_coarse(self, v):
-        self.focus_base = v
+        self.focus_base = v / 100.0
         self._apply_focus()
 
     def _k_fine(self, v):
-        self.fine_val = v
+        self.fine_val = v / 100.0  # 0..2, 1.0 = neutral
         self._apply_focus()
 
     def _apply_focus(self):
-        self.state["focus"] = clamp(self.focus_base + (self.fine_val - 0.5) * 0.3,
+        self.state["focus"] = clamp(self.focus_base + (self.fine_val - 1.0) * 0.3,
                                     0, 1)
         self.render()
 
     def _k_x(self, v):
-        self.state["stage_x"] = v * self._world()[0]
+        self.state["stage_x"] = v / 100.0 * self._world()[0]
         self.render()
 
     def _k_y(self, v):
-        self.state["stage_y"] = v * self._world()[1]
+        self.state["stage_y"] = v / 100.0 * self._world()[1]
         self.render()
 
     def _sync_knobs(self):
         st = self.state
         W, H = self._world()
         self.focus_base = st["focus"]
-        self.fine_val = 0.5
-        self.kn_light.set(st["light"], fire=False)
+        self.fine_val = 1.0
+        self.kn_light.set(st["light"] / 200.0, fire=False)
         self.kn_coarse.set(self.focus_base, fire=False)
-        self.kn_fine.set(self.fine_val, fire=False)
+        self.kn_fine.set(0.5, fire=False)
         self.kn_x.set(st["stage_x"] / W, fire=False)
         self.kn_y.set(st["stage_y"] / H, fire=False)
 
@@ -1212,7 +1219,7 @@ class MicroscopeApp:
                       else self.slides[self.slide_idx][0])
         self.status.config(
             text=(f"Objective {st['mag']}x   |   Focus {st['focus'] * 100:.0f}%   "
-                  f"|   Light {st['light'] * 100:.0f}%   |   Lamp "
+                  f"|   Light {st['light']:.0f}%   |   Lamp "
                   f"{'ON' if st['lamp'] else 'OFF'}   |   Slide: "
                   f"{slide_name}   |   "
                   + ("SCANNING…" if self.scanning else
