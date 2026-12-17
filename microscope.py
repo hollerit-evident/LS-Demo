@@ -1,0 +1,1032 @@
+"""LS-Demo: a virtual light microscope simulator.
+
+Pure stdlib (tkinter). Procedurally generated mock slides, objective turret,
+coarse/fine focus, illumination, motorized stage, slide map, auto-scan and a
+zoomable capture viewer.
+"""
+
+import math
+import random
+import tkinter as tk
+from tkinter import font as tkfont
+
+# ---------------------------------------------------------------- utilities
+
+def clamp(v, lo, hi):
+    return lo if v < lo else hi if v > hi else v
+
+
+def hx(c):
+    return (int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16))
+
+
+def hxout(t):
+    return "#%02x%02x%02x" % tuple(clamp(int(v), 0, 255) for v in t)
+
+
+def mul(c, f):
+    r, g, b = hx(c)
+    return hxout((r * f, g * f, b * f))
+
+
+def graymix(c, t):
+    """Desaturate color c toward gray by factor t (0..1)."""
+    r, g, b = hx(c)
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    return hxout((r + (y - r) * t, g + (y - g) * t, b + (y - b) * t))
+
+
+# ---------------------------------------------------------------- specimen
+
+WORLD_W, WORLD_H = 24000.0, 16000.0
+FOV = {4: 6000.0, 10: 2400.0, 40: 600.0, 100: 240.0}
+OBJECTIVES = (4, 10, 40, 100)
+SCALE_STEPS = (10, 20, 50, 100, 200, 500, 1000, 2000)
+
+
+def _blob(rng, n, rmin, rmax):
+    pts = []
+    for _ in range(n):
+        a = rng.uniform(0, math.tau)
+        rr = rng.uniform(rmin, rmax)
+        pts.append((math.cos(a) * rr, math.sin(a) * rr))
+    return pts
+
+
+def _strand(rng, x, y, length, segs=8, wobble=60.0):
+    pts = []
+    for i in range(segs + 1):
+        t = i / segs
+        pts.append((x + length * t, y + rng.uniform(-wobble, wobble) * math.sin(t * math.pi)))
+    return pts
+
+
+def gen_slides():
+    """Return list of (name, stain, description, shapes)."""
+    slides = []
+
+    # --- 1. Blood smear -------------------------------------------------
+    rng = random.Random(11)
+    sh = []
+    for _ in range(850):
+        sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
+                       z=rng.betavariate(2, 2), kind="rbc", r=rng.uniform(3.2, 4.6),
+                       c=rng.choice(("#d98a94", "#cf7f8a", "#e09aa4"))))
+    for _ in range(14):
+        sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
+                       z=rng.uniform(0.3, 0.9), kind="wbc", r=rng.uniform(6.5, 8.5),
+                       c="#e8eef5"))
+    for _ in range(160):
+        sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
+                       z=rng.uniform(0, 1), kind="plt", r=rng.uniform(0.8, 1.6),
+                       c="#8a5aa8"))
+    slides.append(("Blood Smear", "Wright's stain",
+                   "Erythrocytes (RBCs), leukocytes (WBCs) and platelets.", sh))
+
+    # --- 2. Elodea leaf --------------------------------------------------
+    rng = random.Random(23)
+    sh = []
+    cell_w, cell_h = 95.0, 42.0
+    cols = int(WORLD_W / cell_w)
+    rows = int(WORLD_H / cell_h)
+    for iy in range(rows + 1):
+        for ix in range(cols + 1):
+            if rng.random() < 0.12:
+                continue
+            x = ix * cell_w + rng.uniform(-6, 6)
+            y = iy * cell_h + rng.uniform(-4, 4)
+            sh.append(dict(x=x, y=y, z=clamp(rng.gauss(0.5, 0.08), 0, 1),
+                           kind="plant", rx=cell_w * rng.uniform(0.42, 0.5),
+                           ry=cell_h * rng.uniform(0.42, 0.5), c="#7fae5a"))
+    slides.append(("Elodea Leaf", "Unstained, live",
+                   "Plant cells with cell walls, chloroplasts and a large vacuole.", sh))
+
+    # --- 3. Onion epidermis ----------------------------------------------
+    rng = random.Random(37)
+    sh = []
+    for iy in range(30):
+        for ix in range(60):
+            if rng.random() < 0.06:
+                continue
+            x = ix * 420.0 + rng.uniform(-20, 20)
+            y = iy * 540.0 + rng.uniform(-20, 20)
+            sh.append(dict(x=x, y=y, z=clamp(rng.gauss(0.5, 0.06), 0, 1),
+                           kind="onion", rx=rng.uniform(170, 210), ry=rng.uniform(230, 270),
+                           c="#d8cfe8"))
+    slides.append(("Onion Epidermis", "Iodine",
+                   "Large brick-like plant epidermal cells.", sh))
+
+    # --- 4. Pond water ----------------------------------------------------
+    rng = random.Random(51)
+    sh = []
+    for _ in range(40):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0.1, 0.9), kind="debris",
+                       pts=_blob(rng, 7, 8, 22), c="#9aa4a8"))
+    for _ in range(26):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        ln = rng.uniform(300, 700)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0.2, 0.8), kind="algae",
+                       pts=_strand(rng, x - ln / 2, y, ln), c="#4a8a3a"))
+    for _ in range(7):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0.4, 0.8), kind="para",
+                       rx=rng.uniform(90, 150), ry=rng.uniform(28, 45),
+                       a=rng.uniform(0, math.pi), c="#cfe0d8"))
+    for _ in range(6):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0.3, 0.8), kind="amoeba",
+                       pts=_blob(rng, 13, 25, 55), c="#bcd0c0"))
+    for _ in range(5):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0.4, 0.8), kind="euglena",
+                       rx=rng.uniform(60, 90), ry=rng.uniform(18, 28),
+                       a=rng.uniform(0, math.pi), c="#7ab86a"))
+    slides.append(("Pond Water", "Unstained, live",
+                   "Protozoa (Paramecium, Amoeba, Euglena), algae and debris.", sh))
+
+    # --- 5. Gram stain ----------------------------------------------------
+    rng = random.Random(67)
+    sh = []
+    for _ in range(620):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        if rng.random() < 0.7:
+            a = rng.uniform(0, math.pi)
+            ln = rng.uniform(2.5, 5.0)
+            sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="bact",
+                           x2=x + math.cos(a) * ln, y2=y + math.sin(a) * ln,
+                           r=rng.uniform(0.7, 1.1),
+                           c=rng.choice(("#8e6bbf", "#7a5aa8", "#a080c8"))))
+        else:
+            sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="coccus",
+                           r=rng.uniform(0.8, 1.4), c="#8e6bbf"))
+    slides.append(("Gram Stain", "Crystal violet / safranin",
+                   "Bacterial rods and cocci — purple = Gram-positive.", sh))
+
+    # --- 6. H&E histology -------------------------------------------------
+    rng = random.Random(83)
+    sh = []
+    for _ in range(95):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        r = rng.uniform(180, 420)
+        sh.append(dict(x=x, y=y, z=clamp(rng.gauss(0.5, 0.12), 0, 1),
+                       kind="tissue", pts=_blob(rng, 12, r * 0.55, r),
+                       nuc=r * rng.uniform(0.25, 0.4),
+                       c=rng.choice(("#e8b8c0", "#d8a8b8", "#c898b0", "#e0c0b8"))))
+    for _ in range(60):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="fiber",
+                       x2=x + rng.uniform(-600, 600), y2=y + rng.uniform(-600, 600),
+                       x3=x + rng.uniform(-300, 300), y3=y + rng.uniform(-300, 300),
+                       w=rng.uniform(6, 14), c="#e0a0a8"))
+    for _ in range(120):
+        sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
+                       z=rng.uniform(0.6, 1), kind="nucdot",
+                       r=rng.uniform(6, 14), c="#6a3a5a"))
+    slides.append(("Tissue Section", "Hematoxylin & Eosin",
+                   "Eukaryotic cells with basophilic nuclei in eosin-stained cytoplasm.", sh))
+
+    # center every slide on a region of interest
+    for _, _, _, sh in slides:
+        cx = sum(s["x"] for s in sh) / len(sh)
+        cy = sum(s["y"] for s in sh) / len(sh)
+        dx, dy = WORLD_W / 2 - cx, WORLD_H / 2 - cy
+        dx, dy = clamp(dx, -3000, 3000), clamp(dy, -2000, 2000)
+        for s in sh:
+            s["x"] += dx
+            s["y"] += dy
+            for k in ("x2", "x3"):
+                if k in s:
+                    s[k] += dx
+            for k in ("y2", "y3"):
+                if k in s:
+                    s[k] += dy
+            # only algae strands store absolute point lists;
+            # blob/debris/tissue 'pts' are offsets relative to x,y
+            if s["kind"] == "algae":
+                s["pts"] = [(px + dx, py + dy) for px, py in s["pts"]]
+    return slides
+
+
+# ---------------------------------------------------------------- rendering
+
+def _eff_color(s, light, t):
+    """Apply illumination and defocus desaturation to a base color."""
+    c = mul(s.get("c", "#888888"), light)
+    return graymix(c, min(1.0, t * 0.85))
+
+
+def _stipple(t):
+    if t < 0.18:
+        return None
+    if t < 0.38:
+        return "gray25"
+    if t < 0.6:
+        return "gray50"
+    if t < 0.85:
+        return "gray75"
+    return "gray90"
+
+
+def draw_scene(cv, st, shapes, zoom=1.0, ui=False, vw=None, vh=None):
+    """Render the specimen into canvas cv.
+
+    st: dict with stage_x, stage_y, mag, focus, light, lamp.
+    """
+    cv.delete("all")
+    w = vw or cv.winfo_width()
+    h = vh or cv.winfo_height()
+    if w < 10 or h < 10:
+        return
+    mag = st["mag"]
+    fov_w = FOV[mag] / zoom
+    fov_h = fov_w * h / w
+    ppm = w / fov_w  # pixels per micron
+    cx = clamp(st["stage_x"], fov_w / 2, WORLD_W - fov_w / 2)
+    cy = clamp(st["stage_y"], fov_h / 2, WORLD_H - fov_h / 2)
+    x0, y0 = cx - fov_w / 2, cy - fov_h / 2
+    x1, y1 = x0 + fov_w, y0 + fov_h
+
+    light = (st["light"] / 100.0) if st.get("lamp", True) else 0.06
+    light = 0.05 + 0.95 * light
+    focus = st["focus"]
+    oil = mag == 100
+
+    def P(x, y):
+        return ((x - x0) * ppm, (y - y0) * ppm)
+
+    def vis(x, y, pad=80):
+        return x1 + pad >= x >= x0 - pad and y1 + pad >= y >= y0 - pad
+
+    for s in shapes:
+        # cheap cull on center
+        if not vis(s["x"], s["y"], pad=900):
+            continue
+        t = abs(s["z"] - focus)
+        stip = _stipple(t)
+        col = _eff_color(s, light, t)
+        edge = graymix(col, 0.25)
+        kind = s["kind"]
+
+        if kind in ("rbc", "wbc", "plt", "coccus", "nucdot", "debris",
+                    "amoeba"):
+            r = s["r"]
+            px, py = P(s["x"], s["y"])
+            rx = r * ppm
+            if rx < 0.8:
+                continue
+            if kind == "rbc":
+                cv.create_oval(px - rx, py - rx, px + rx, py + rx,
+                               fill=col, outline=edge, stipple=stip, width=1)
+                pr = rx * 0.55
+                cv.create_oval(px - pr, py - pr * 1.1, px + pr, py + pr * 1.1,
+                               fill=graymix(col, 0.15), stipple=stip)
+            elif kind == "wbc":
+                cv.create_oval(px - rx, py - rx * 0.85, px + rx, py + rx * 0.85,
+                               fill=col, outline=edge, stipple=stip, width=1)
+                if rx > 4:
+                    for _ in range(4):
+                        lx = px + rng_off(s, -0.5) * rx * 0.45
+                        ly = py + rng_off(s, -0.5) * rx * 0.4
+                        lr = rx * 0.22
+                        cv.create_oval(lx - lr, ly - lr, lx + lr, ly + lr,
+                                       fill="#5a3a7a", stipple=stip)
+            elif kind in ("plt", "coccus", "nucdot"):
+                cv.create_oval(px - rx, py - rx, px + rx, py + rx,
+                               fill=col, outline=edge, stipple=stip)
+            elif kind == "debris":
+                pts = [P(s["x"] + dx, s["y"] + dy) for dx, dy in s["pts"]]
+                cv.create_polygon(pts, fill=col, outline=edge, stipple=stip)
+            elif kind == "amoeba":
+                pts = [P(s["x"] + dx, s["y"] + dy) for dx, dy in s["pts"]]
+                cv.create_polygon(pts, fill=col, outline=edge, stipple=stip)
+                nr = s.get("nuc_r", 10.0) * ppm
+                nx, ny = P(s["x"], s["y"])
+                cv.create_oval(nx - nr, ny - nr, nx + nr, ny + nr,
+                               fill="#7a5a4a", stipple=stip)
+
+        elif kind == "tissue":
+            pts = [P(s["x"] + dx, s["y"] + dy) for dx, dy in s["pts"]]
+            cv.create_polygon(pts, fill=col, outline=edge, stipple=stip)
+            nr = s["nuc"] * ppm
+            nx, ny = P(s["x"], s["y"])
+            cv.create_oval(nx - nr, ny - nr, nx + nr, ny + nr,
+                           fill="#6a3a5a", stipple=stip)
+            if nr > 5:
+                cv.create_oval(nx - nr * 0.4, ny - nr * 0.4,
+                               nx + nr * 0.4, ny + nr * 0.4,
+                               fill="#8a4a6a", stipple=stip)
+
+        elif kind == "bact":
+            px, py = P(s["x"], s["y"])
+            qx, qy = P(s["x2"], s["y2"])
+            if max(abs(px - qx), abs(py - qy)) < 1:
+                continue
+            wd = max(1.0, s["r"] * 2 * ppm)
+            cv.create_line(px, py, qx, qy, fill=col, width=wd,
+                           capstyle="round", stipple=stip)
+
+        elif kind == "plant":
+            px, py = P(s["x"], s["y"])
+            rx, ry = s["rx"] * ppm, s["ry"] * ppm
+            if rx < 2:
+                continue
+            cv.create_oval(px - rx, py - ry, px + rx, py + ry,
+                           fill=col, outline=edge, stipple=stip, width=1)
+            cv.create_oval(px - rx * 0.82, py - ry * 0.82, px + rx * 0.82,
+                           py + ry * 0.82, fill=graymix(col, 0.2), stipple=stip)
+            if rx > 6:
+                for _ in range(7):
+                    a = rng_off(s, 0, 6.28) + _ * 0.9
+                    d = rx * 0.55
+                    gx, gy = px + math.cos(a) * d * 0.7, py + math.sin(a) * d * 0.5
+                    gr = max(1.0, rx * 0.09)
+                    cv.create_oval(gx - gr, gy - gr, gx + gr, gy + gr,
+                                   fill="#3f7a2e", stipple=stip)
+                nr = rx * 0.16
+                cv.create_oval(px - nr, py - nr, px + nr, py + nr,
+                               fill="#4a6a2a", stipple=stip)
+
+        elif kind == "onion":
+            px, py = P(s["x"], s["y"])
+            rx, ry = s["rx"] * ppm, s["ry"] * ppm
+            if rx < 2:
+                continue
+            cv.create_oval(px - rx, py - ry, px + rx, py + ry,
+                           fill=col, outline=edge, stipple=stip, width=1)
+            cv.create_oval(px - rx * 0.9, py - ry * 0.9, px + rx * 0.9,
+                           py + ry * 0.9, fill=graymix(col, 0.18), stipple=stip)
+            if rx > 8:
+                nr = rx * 0.14
+                nx = px + rx * 0.3
+                cv.create_oval(nx - nr, py - nr, nx + nr, py + nr,
+                               fill="#8a7ab0", stipple=stip)
+
+        elif kind == "para":
+            px, py = P(s["x"], s["y"])
+            a = s.get("a", 0.0)
+            ca, sa = math.cos(a), math.sin(a)
+            world_pts = [P(s["x"] + (math.cos(i / 14 * math.tau) * s["rx"] * ca
+                                    - math.sin(i / 14 * math.tau) * s["ry"] * sa),
+                             s["y"] + (math.cos(i / 14 * math.tau) * s["rx"] * sa
+                                       + math.sin(i / 14 * math.tau) * s["ry"] * ca))
+                         for i in range(14)]
+            cv.create_polygon(world_pts, fill=col, outline=edge,
+                              stipple=stip, smooth=True)
+            # cilia
+            if s["rx"] * ppm > 15:
+                for i in range(0, 14, 2):
+                    ex, ey = world_pts[i]
+                    tx, ty = world_pts[(i + 1) % 14]
+                    mx, my = (ex + tx) / 2, (ey + ty) / 2
+                    dxn, dyn = tx - ex, ty - ey
+                    L = math.hypot(dxn, dyn) or 1
+                    nxv, nyv = -dyn / L * 4, dxn / L * 4
+                    cv.create_line(mx, my, mx + nxv, my + nyv,
+                                   fill=graymix(col, 0.3), stipple=stip)
+            nr = max(2, s["rx"] * ppm * 0.12)
+            cv.create_oval(px - nr, py - nr, px + nr, py + nr,
+                           fill="#5a7a6a", stipple=stip)
+
+        elif kind == "euglena":
+            px, py = P(s["x"], s["y"])
+            rx, ry = s["rx"] * ppm, s["ry"] * ppm
+            a = s.get("a", 0.0)
+            ca, sa = math.cos(a), math.sin(a)
+            pts = []
+            for i in range(12):
+                th = i / 12 * math.tau
+                dx = math.cos(th) * s["rx"]
+                dy = math.sin(th) * s["ry"]
+                pts.append(P(s["x"] + dx * ca - dy * sa,
+                             s["y"] + dx * sa + dy * ca))
+            cv.create_polygon(pts, fill=col, outline=edge, stipple=stip,
+                              smooth=True)
+            er = max(1.5, rx * 0.1)
+            ex = px - rx * 0.4
+            ey = py - ry * 0.2
+            cv.create_oval(ex - er, ey - er, ex + er, ey + er,
+                           fill="#b03030", stipple=stip)
+            fx, fy = pts[-1]
+            lx, ly = pts[0]
+            cv.create_line(fx, fy, lx + (lx - fx) * 0.3, ly + (ly - fy) * 0.3,
+                           fill=col, width=1, stipple=stip)
+
+        elif kind == "algae":
+            prev = None
+            for wx, wy in s["pts"]:
+                if not vis(wx, wy, pad=60):
+                    prev = None
+                    continue
+                px, py = P(wx, wy)
+                r = 2.6 * ppm
+                if r > 0.6:
+                    cv.create_oval(px - r, py - r, px + r, py + r,
+                                   fill=col, stipple=stip)
+                    if prev:
+                        cv.create_line(prev[0], prev[1], px, py,
+                                       fill=col, width=max(1, r * 0.9),
+                                       stipple=stip)
+                prev = (px, py)
+
+        elif kind == "fiber":
+            # quadratic bezier: (x,y) -> ctrl (x2,y2) -> end (x3,y3)
+            pts = []
+            for i in range(9):
+                t = i / 8
+                mt = 1 - t
+                wx = mt * mt * s["x"] + 2 * mt * t * s["x2"] + t * t * s["x3"]
+                wy = mt * mt * s["y"] + 2 * mt * t * s["y2"] + t * t * s["y3"]
+                pts.append(P(wx, wy))
+            cv.create_line(*[c for p in pts for c in p], fill=col,
+                           width=max(1, s["w"] * ppm * 0.12), smooth=True,
+                           stipple=stip)
+
+    if ui:
+        # reticle
+        ccx, ccy = w / 2, h / 2
+        cv.create_line(0, ccy, w, ccy, fill="#1f5a4a", stipple="gray50")
+        cv.create_line(ccx, 0, ccx, h, fill="#1f5a4a", stipple="gray50")
+        cv.create_oval(ccx - 18, ccy - 18, ccx + 18, ccy + 18,
+                       outline="#1f5a4a")
+        # scale bar
+        target = 110.0
+        length = next((v for v in SCALE_STEPS if v * ppm <= target), SCALE_STEPS[-1])
+        bw = length * ppm
+        bx, by = w - bw - 18, h - 26
+        cv.create_line(bx, by, bx + bw, by, fill="#e8f0ea", width=2)
+        cv.create_line(bx, by - 4, bx, by + 4, fill="#e8f0ea", width=2)
+        cv.create_line(bx + bw, by - 4, bx + bw, by + 4, fill="#e8f0ea", width=2)
+        cv.create_text(bx + bw / 2, by - 10, text=f"{length} µm",
+                       fill="#9fd8c0", font=("Segoe UI", 8))
+        if oil:
+            cv.create_text(10, 16, anchor="nw",
+                           text="100x OIL — add immersion oil",
+                           fill="#d8a05a", font=("Segoe UI", 9, "bold"))
+
+
+def _rng_shape(seed):
+    """Deterministic per-shape pseudo random in [0,1)."""
+    return ((seed * 2654435761) % 1000) / 1000.0
+
+
+def rng_off(s, center, span=1.0):
+    return (rng_off_counter(s) - 0.5) * 2 * span
+
+
+_rng_counters = {}
+
+
+def rng_off_counter(s):
+    key = id(s)
+    _rng_counters[key] = _rng_counters.get(key, 0) + 1
+    return _rng_shape(hash(key) % 9973 + _rng_counters[key] * 131)
+
+
+# ---------------------------------------------------------------- widgets
+
+BG = "#14171d"
+PANEL = "#1b1f27"
+EDGE = "#2a2f3a"
+FG = "#d7dde6"
+DIM = "#8a93a3"
+ACCENT = "#3fd8b8"
+ACCENT_DIM = "#1f5a4a"
+AMBER = "#e8b45a"
+RED = "#e05a5a"
+
+
+class Knob(tk.Canvas):
+    """Rotary knob control. value in [0,1]."""
+
+    def __init__(self, master, label, command=None, size=64, **kw):
+        super().__init__(master, width=size, height=size + 18,
+                         bg=BG, highlightthickness=0, **kw)
+        self._label = label
+        self.value = 0.5
+        self.command = command
+        self.size = size
+        self._drag_y = None
+        self._drag_v = None
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._drag)
+        self.bind("<ButtonRelease-1>", self._release)
+        self.bind("<MouseWheel>", self._wheel)
+        self._draw()
+
+    def _angle(self):
+        return -135 + self.value * 270
+
+    def _draw(self):
+        self.delete("all")
+        s = self.size
+        c = s / 2
+        r = s / 2 - 6
+        # body
+        self.create_oval(c - r, c - r, c + r, c + r,
+                         fill="#232833", outline="#3a4150", width=2)
+        self.create_oval(c - r + 5, c - r + 5, c + r - 5, c + r - 5,
+                         fill="#2c3240", outline="#454e60", width=1)
+        # ticks
+        for i in range(11):
+            a = math.radians(-135 + i * 27)
+            x1 = c + math.cos(a) * (r - 2)
+            y1 = c + math.sin(a) * (r - 2)
+            x2 = c + math.cos(a) * (r + 2)
+            y2 = c + math.sin(a) * (r + 2)
+            self.create_line(x1, y1, x2, y2, fill="#4a5264")
+        # pointer
+        a = math.radians(self._angle())
+        px = c + math.cos(a) * (r - 8)
+        py = c + math.sin(a) * (r - 8)
+        self.create_line(c, c, px, py, fill=ACCENT, width=3)
+        self.create_oval(c - 3, c - 3, c + 3, c + 3, fill=ACCENT)
+        # label
+        self.create_text(c, s + 9, text=self._label,
+                         fill=DIM, font=("Segoe UI", 8))
+
+    def set_label(self, text):
+        self._label = text
+        self._draw()
+
+    _label = ""
+
+    def set(self, v, fire=True):
+        self.value = clamp(v, 0.0, 1.0)
+        self._draw()
+        if fire and self.command:
+            self.command(self.value)
+
+    def _press(self, e):
+        self._drag_y = e.y
+        self._drag_v = self.value
+
+    def _drag(self, e):
+        if self._drag_y is None:
+            return
+        dv = (self._drag_y - e.y) / 160.0
+        self.set(self._drag_v + dv)
+
+    def _release(self, e):
+        self._drag_y = None
+        self._drag_v = None
+
+    def _wheel(self, e):
+        self.set(self.value + (0.05 if e.delta > 0 else -0.05))
+
+
+class MicroscopeApp:
+    def __init__(self, root):
+        self.root = root
+        root.title("LS-Demo Virtual Microscope")
+        root.geometry("1360x860")
+        root.configure(bg=BG)
+        root.minsize(1100, 720)
+
+        self.slides = gen_slides()
+        self.slide_idx = 0
+        self.captures = []  # list of (label, state_dict)
+        self.scanning = False
+        self.scan_step_i = 0
+
+        self.state = dict(stage_x=WORLD_W / 2, stage_y=WORLD_H / 2,
+                          mag=10, focus=0.5, light=0.75, lamp=True)
+        self.focus_base = 0.5
+        self.fine_val = 0.5
+
+        self._build()
+        self._set_mag(self.state["mag"])
+        self._update_slide_info()
+        self.render()
+        root.after(100, self._first_resize)
+
+    # ------------------------------------------------------------- build
+
+    def _build(self):
+        r = self.root
+        # header
+        hdr = tk.Frame(r, bg="#0d0f14", height=46)
+        hdr.pack(fill="x")
+        hdr.pack_propagate(False)
+        tk.Label(hdr, text="LS-DEMO", bg="#0d0f14", fg=ACCENT,
+                 font=("Segoe UI", 13, "bold")).pack(side="left", padx=14)
+        tk.Label(hdr, text="Virtual Microscope", bg="#0d0f14", fg=DIM,
+                 font=("Segoe UI", 10)).pack(side="left")
+        self.led_power = self._led(hdr, ACCENT)
+        self.led_lamp = self._led(hdr, AMBER)
+        self.mag_label = tk.Label(hdr, text="", bg="#0d0f14", fg=FG,
+                                  font=("Segoe UI", 10, "bold"))
+        self.mag_label.pack(side="right", padx=14)
+
+        body = tk.Frame(r, bg=BG)
+        body.pack(fill="both", expand=True)
+
+        # ---- left panel: slides ----
+        left = tk.Frame(body, bg=PANEL, width=250)
+        left.pack(side="left", fill="y", padx=(10, 0), pady=10)
+        left.pack_propagate(False)
+        self._section(left, "SPECIMEN SLIDES")
+        self.slide_list = tk.Listbox(left, bg="#12151b", fg=FG,
+                                     selectbackground=ACCENT_DIM,
+                                     selectforeground="#eafff8",
+                                     highlightthickness=0, bd=0,
+                                     font=("Segoe UI", 10), activestyle="none")
+        for name, stain, _, _ in self.slides:
+            self.slide_list.insert("end", f"{name}  ·  {stain}")
+        self.slide_list.pack(fill="x", padx=8, pady=(0, 4))
+        self.slide_list.selection_set(0)
+        self.slide_list.bind("<<ListboxSelect>>", self._on_slide)
+
+        self.slide_info = tk.Label(left, text="", bg=PANEL, fg=DIM,
+                                   font=("Segoe UI", 9), justify="left",
+                                   wraplength=228)
+        self.slide_info.pack(fill="x", padx=10, pady=6)
+
+        # minimap
+        self._section(left, "SLIDE MAP — click to move stage")
+        self.mini = tk.Canvas(left, width=228, height=150, bg="#0a0c10",
+                              highlightthickness=1, highlightbackground=EDGE)
+        self.mini.pack(padx=8, pady=(0, 4))
+        self.mini.bind("<ButtonPress-1>", self._mini_click)
+        self.mini.bind("<B1-Motion>", self._mini_click)
+
+        stagef = tk.Frame(left, bg=PANEL)
+        stagef.pack(fill="x", padx=8, pady=6)
+        self.stage_lbl = tk.Label(stagef, text="Stage: --", bg=PANEL, fg=DIM,
+                                  font=("Consolas", 9))
+        self.stage_lbl.pack(side="left")
+        tk.Button(stagef, text="CENTER", bg="#2a3140", fg=FG, bd=0,
+                  font=("Segoe UI", 8, "bold"), padx=8,
+                  command=self._center).pack(side="right")
+
+        # ---- center: viewport ----
+        center = tk.Frame(body, bg=BG)
+        center.pack(side="left", fill="both", expand=True, padx=8, pady=10)
+        bezel = tk.Frame(center, bg="#23262e", padx=10, pady=10)
+        bezel.pack(fill="both", expand=True)
+        inner = tk.Frame(bezel, bg="#05070a", highlightthickness=1,
+                         highlightbackground="#0a0d12")
+        inner.pack(fill="both", expand=True)
+        self.view = tk.Canvas(inner, bg="#05070a", highlightthickness=0)
+        self.view.pack(fill="both", expand=True)
+        self.view.bind("<Configure>", lambda e: self.render())
+
+        # console strip
+        console = tk.Frame(center, bg=PANEL, height=150)
+        console.pack(fill="x", pady=(8, 0))
+        console.pack_propagate(False)
+
+        # objective turret
+        tur = tk.Frame(console, bg=PANEL)
+        tur.pack(side="left", fill="y", padx=12, pady=8)
+        tk.Label(tur, text="OBJECTIVES", bg=PANEL, fg=DIM,
+                 font=("Segoe UI", 8)).pack()
+        btnrow = tk.Frame(tur, bg=PANEL)
+        btnrow.pack(pady=4)
+        self.obj_btns = {}
+        for m in OBJECTIVES:
+            b = tk.Button(btnrow, text=f"{m}x", width=5, bd=0,
+                          font=("Segoe UI", 10, "bold"),
+                          bg="#2a3140", fg=FG, activebackground=ACCENT_DIM,
+                          activeforeground="#eafff8",
+                          command=lambda mm=m: self._set_mag(mm))
+            b.pack(side="left", padx=2)
+            self.obj_btns[m] = b
+
+        acts = tk.Frame(tur, bg=PANEL)
+        acts.pack(pady=2)
+        self.scan_btn = tk.Button(acts, text="AUTO SCAN", width=10, bd=0,
+                                  font=("Segoe UI", 8, "bold"), bg="#2a3140",
+                                  fg=FG, command=self._toggle_scan)
+        self.scan_btn.pack(side="left", padx=2)
+        tk.Button(acts, text="CAPTURE", width=8, bd=0,
+                  font=("Segoe UI", 8, "bold"), bg=ACCENT_DIM, fg="#eafff8",
+                  activebackground=ACCENT, command=self._capture).pack(
+            side="left", padx=2)
+
+        # knobs
+        kn = tk.Frame(console, bg=PANEL)
+        kn.pack(side="left", fill="both", expand=True, padx=8)
+        self.kn_light = Knob(kn, "LIGHT", self._k_light, size=58)
+        self.kn_coarse = Knob(kn, "COARSE", self._k_coarse, size=58)
+        self.kn_fine = Knob(kn, "FINE", self._k_fine, size=58)
+        self.kn_x = Knob(kn, "STAGE X", self._k_x, size=58)
+        self.kn_y = Knob(kn, "STAGE Y", self._k_y, size=58)
+        for i, k in enumerate((self.kn_light, self.kn_coarse,
+                               self.kn_fine, self.kn_x, self.kn_y)):
+            k.pack(side="left", expand=True, padx=4, pady=4)
+        self.kn_light.set(0.75, fire=False)
+        self.kn_coarse.set(0.5, fire=False)
+        self.kn_fine.set(0.5, fire=False)
+        self.kn_x.set(0.5, fire=False)
+        self.kn_y.set(0.5, fire=False)
+
+        lampf = tk.Frame(console, bg=PANEL)
+        lampf.pack(side="right", fill="y", padx=12)
+        self.lamp_btn = tk.Button(lampf, text="LAMP: ON", width=9, bd=0,
+                                  font=("Segoe UI", 8, "bold"),
+                                  bg="#2a3140", fg=AMBER,
+                                  command=self._toggle_lamp)
+        self.lamp_btn.pack(pady=(18, 4))
+        tk.Label(lampf, text="EVIDENT\nLS-Demo", bg=PANEL, fg="#3a4150",
+                 font=("Segoe UI", 7)).pack()
+
+        # ---- right panel: captures ----
+        right = tk.Frame(body, bg=PANEL, width=230)
+        right.pack(side="right", fill="y", padx=(0, 10), pady=10)
+        right.pack_propagate(False)
+        self._section(right, "CAPTURED IMAGES")
+        self.cap_list = tk.Listbox(right, bg="#12151b", fg=FG,
+                                   selectbackground=ACCENT_DIM,
+                                   highlightthickness=0, bd=0,
+                                   font=("Segoe UI", 10), activestyle="none",
+                                   height=8)
+        self.cap_list.pack(fill="both", expand=True, padx=8, pady=4)
+        brow = tk.Frame(right, bg=PANEL)
+        brow.pack(fill="x", padx=8, pady=4)
+        tk.Button(brow, text="OPEN", width=8, bd=0, bg=ACCENT_DIM,
+                  fg="#eafff8", command=self._open_capture).pack(side="left")
+        tk.Button(brow, text="CLEAR", width=8, bd=0, bg="#2a3140", fg=FG,
+                  command=self._clear_captures).pack(side="left", padx=4)
+
+        # status bar
+        self.status = tk.Label(r, text="", bg="#0d0f14", fg=DIM,
+                               font=("Consolas", 9), anchor="w")
+        self.status.pack(fill="x", side="bottom")
+
+    def _section(self, parent, text):
+        tk.Label(parent, text=text, bg=PANEL, fg=DIM,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=10, pady=(8, 2))
+
+    def _led(self, parent, color):
+        c = tk.Canvas(parent, width=12, height=12, bg="#0d0f14",
+                      highlightthickness=0)
+        c.pack(side="right", padx=4)
+        c.create_oval(2, 2, 10, 10, fill=color, outline="#000")
+        return c
+
+    # ------------------------------------------------------------- state
+
+    def _on_slide(self, e=None):
+        sel = self.slide_list.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        if idx == self.slide_idx:
+            return
+        self.slide_idx = idx
+        self.state["stage_x"] = WORLD_W / 2
+        self.state["stage_y"] = WORLD_H / 2
+        self.state["focus"] = 0.5
+        self.focus_base = 0.5
+        self.fine_val = 0.5
+        self.state["mag"] = 10
+        self._sync_knobs()
+        self._update_slide_info()
+        self.render()
+
+    def _update_slide_info(self):
+        name, stain, desc, _ = self.slides[self.slide_idx]
+        self.slide_info.config(
+            text=f"{name}\nStain: {stain}\n{desc}")
+
+    def _set_mag(self, m):
+        self.state["mag"] = m
+        for mm, b in self.obj_btns.items():
+            if mm == m:
+                b.config(bg=ACCENT_DIM, fg="#eafff8")
+            else:
+                b.config(bg="#2a3140", fg=FG)
+        self.render()
+
+    def _k_light(self, v):
+        self.state["light"] = v
+        self.render()
+
+    def _k_coarse(self, v):
+        self.focus_base = v
+        self._apply_focus()
+
+    def _k_fine(self, v):
+        self.fine_val = v
+        self._apply_focus()
+
+    def _apply_focus(self):
+        self.state["focus"] = clamp(self.focus_base + (self.fine_val - 0.5) * 0.3,
+                                    0, 1)
+        self.render()
+
+    def _k_x(self, v):
+        self.state["stage_x"] = v * WORLD_W
+        self.render()
+
+    def _k_y(self, v):
+        self.state["stage_y"] = v * WORLD_H
+        self.render()
+
+    def _sync_knobs(self):
+        st = self.state
+        self.focus_base = st["focus"]
+        self.fine_val = 0.5
+        self.kn_light.set(st["light"], fire=False)
+        self.kn_coarse.set(self.focus_base, fire=False)
+        self.kn_fine.set(self.fine_val, fire=False)
+        self.kn_x.set(st["stage_x"] / WORLD_W, fire=False)
+        self.kn_y.set(st["stage_y"] / WORLD_H, fire=False)
+
+    def _toggle_lamp(self):
+        self.state["lamp"] = not self.state["lamp"]
+        self.lamp_btn.config(text="LAMP: ON" if self.state["lamp"] else "LAMP: OFF",
+                             fg=AMBER if self.state["lamp"] else DIM)
+        self.render()
+
+    def _center(self):
+        self.state["stage_x"] = WORLD_W / 2
+        self.state["stage_y"] = WORLD_H / 2
+        self._sync_knobs()
+        self.render()
+
+    def _mini_click(self, e):
+        w = max(self.mini.winfo_width(), 1)
+        h = max(self.mini.winfo_height(), 1)
+        self.state["stage_x"] = clamp(e.x / w * WORLD_W, 0, WORLD_W)
+        self.state["stage_y"] = clamp(e.y / h * WORLD_H, 0, WORLD_H)
+        self._sync_knobs()
+        self.render()
+
+    # ------------------------------------------------------------- scan
+
+    def _toggle_scan(self):
+        self.scanning = not self.scanning
+        if self.scanning:
+            self.scan_btn.config(text="STOP", bg=RED)
+            self.scan_step_i = 0
+            self._scan_tick()
+        else:
+            self.scan_btn.config(text="AUTO SCAN", bg="#2a3140")
+
+    def _scan_tick(self):
+        if not self.scanning:
+            return
+        mag = self.state["mag"]
+        fov_w = FOV[mag]
+        # estimate viewport aspect ~1.4
+        row_h = fov_w * 1.4 * 0.85
+        step = fov_w * 0.85
+        cols = max(1, int(WORLD_W / step))
+        rows = max(1, int(WORLD_H / row_h))
+        i = self.scan_step_i
+        col, row = i % cols, i // cols
+        x = min((col + 0.5) * step, WORLD_W)
+        y = min((row + 0.5) * row_h, WORLD_H)
+        if (row % 2) == 1:
+            x = WORLD_W - x
+        self.state["stage_x"] = x
+        self.state["stage_y"] = y
+        self._sync_knobs()
+        self.render()
+        self.scan_step_i += 1
+        if self.scan_step_i >= cols * rows:
+            self._toggle_scan()
+        else:
+            self.root.after(60, self._scan_tick)
+
+    # ------------------------------------------------------------- capture
+
+    def _capture(self):
+        st = dict(self.state)
+        shapes = self.shapes()
+        label = (f"{self.slides[self.slide_idx][0]} · "
+                 f"{self.state['mag']}x · #{len(self.captures) + 1}")
+        self.captures.append((label, st, shapes))
+        self.cap_list.insert("end", label)
+        self.cap_list.see("end")
+
+    def _open_capture(self):
+        sel = self.cap_list.curselection()
+        if not sel:
+            return
+        label, st, shapes = self.captures[sel[0]]
+        CaptureWindow(self.root, label, st, shapes)
+
+    def _clear_captures(self):
+        self.captures.clear()
+        self.cap_list.delete(0, "end")
+
+    # ------------------------------------------------------------- render
+
+    def shapes(self):
+        return self.slides[self.slide_idx][3]
+
+    def render(self):
+        st = self.state
+        draw_scene(self.view, st, self.shapes(), ui=True)
+        self._draw_mini()
+        fov = FOV[st["mag"]]
+        self.mag_label.config(text=f"{st['mag']}x  ·  FOV {fov:.0f} µm")
+        self.stage_lbl.config(
+            text=f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f} µm")
+        self.status.config(
+            text=(f"Objective {st['mag']}x   |   Focus {st['focus'] * 100:.0f}%   "
+                  f"|   Light {st['light'] * 100:.0f}%   |   Lamp "
+                  f"{'ON' if st['lamp'] else 'OFF'}   |   Slide: "
+                  f"{self.slides[self.slide_idx][0]}   |   "
+                  + ("SCANNING…" if self.scanning else
+                     "Drag slide map to move stage · Scroll on captures to zoom")))
+
+    def _draw_mini(self):
+        cv = self.mini
+        cv.delete("all")
+        w, h = cv.winfo_width(), cv.winfo_height()
+        if w < 10 or h < 10:
+            return
+        cv.create_rectangle(1, 1, w - 1, h - 1, fill="#0a0c10",
+                            outline=EDGE)
+        shapes = self.shapes()
+        for s in shapes:
+            px = s["x"] / WORLD_W * w
+            py = s["y"] / WORLD_H * h
+            cv.create_rectangle(px - 0.5, py - 0.5, px + 0.5, py + 0.5,
+                                fill="#3a4a55", outline="")
+        # viewport rectangle
+        st = self.state
+        mag = st["mag"]
+        fov_w = FOV[mag]
+        fov_h = fov_w * h / w
+        cx = clamp(st["stage_x"], fov_w / 2, WORLD_W - fov_w / 2)
+        cy = clamp(st["stage_y"], fov_h / 2, WORLD_H - fov_h / 2)
+        vx = (cx - fov_w / 2) / WORLD_W * w
+        vy = (cy - fov_h / 2) / WORLD_H * h
+        vw = fov_w / WORLD_W * w
+        vh = fov_h / WORLD_H * h
+        cv.create_rectangle(vx, vy, vx + vw, vy + vh,
+                            outline=ACCENT, width=1)
+
+    def _first_resize(self):
+        # force initial layout sizes to settle, then redraw
+        self.root.update_idletasks()
+        self.render()
+
+
+class CaptureWindow(tk.Toplevel):
+    """Zoomable / pannable viewer for a captured scene."""
+
+    def __init__(self, master, label, state, shapes):
+        super().__init__(master)
+        self.title(f"Capture — {label}")
+        self.geometry("860x620")
+        self.configure(bg=BG)
+        self.st = dict(state)
+        self.shapes = shapes
+        self.zoom = 1.0
+        self._drag = None
+
+        bar = tk.Frame(self, bg=PANEL, height=36)
+        bar.pack(fill="x")
+        bar.pack_propagate(False)
+        tk.Label(bar, text=f"{label}   ·   drag to pan · scroll to zoom",
+                 bg=PANEL, fg=DIM, font=("Segoe UI", 9)).pack(side="left", padx=10)
+        tk.Button(bar, text="CLOSE", bg="#2a3140", fg=FG, bd=0,
+                  command=self.destroy).pack(side="right", padx=8, pady=6)
+
+        self.cv = tk.Canvas(self, bg="#05070a", highlightthickness=0)
+        self.cv.pack(fill="both", expand=True)
+        self.cv.bind("<Configure>", lambda e: self.draw())
+        self.cv.bind("<MouseWheel>", self._wheel)
+        self.cv.bind("<ButtonPress-1>", self._press)
+        self.cv.bind("<B1-Motion>", self._move)
+        self.cv.bind("<ButtonRelease-1>", lambda e: setattr(self, "_drag", None))
+        self.draw()
+
+    def draw(self):
+        draw_scene(self.cv, self.st, self.shapes, zoom=self.zoom)
+
+    def _wheel(self, e):
+        f = 1.12 if e.delta > 0 else 1 / 1.12
+        self.zoom = clamp(self.zoom * f, 0.4, 10.0)
+        self.draw()
+
+    def _press(self, e):
+        self._drag = (e.x, e.y)
+
+    def _move(self, e):
+        if not self._drag:
+            return
+        w = self.cv.winfo_width()
+        ppm = w / (FOV[self.st["mag"]] / self.zoom)
+        dx = (self._drag[0] - e.x) / ppm
+        dy = (self._drag[1] - e.y) / ppm
+        self._drag = (e.x, e.y)
+        self.st["stage_x"] += dx
+        self.st["stage_y"] += dy
+        self.draw()
+
+
+def main():
+    root = tk.Tk()
+    MicroscopeApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
