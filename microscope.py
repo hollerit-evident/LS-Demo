@@ -11,6 +11,12 @@ import random
 import tkinter as tk
 from tkinter import font as tkfont
 
+try:
+    from PIL import Image, ImageEnhance, ImageFilter, ImageTk
+    HAVE_PIL = True
+except ImportError:
+    HAVE_PIL = False
+
 # ---------------------------------------------------------------- utilities
 
 def clamp(v, lo, hi):
@@ -41,6 +47,9 @@ def graymix(c, t):
 
 WORLD_W, WORLD_H = 16000.0, 10000.0
 FOV = {4: 6000.0, 10: 2400.0, 40: 600.0, 100: 240.0}
+# image scans: fraction of image width shown per objective
+SCAN_FOV = {4: 1.0, 10: 0.5, 40: 0.18, 100: 0.07}
+SCAN_UM_PER_PX = 0.5  # nominal scale for the scale bar
 OBJECTIVES = (4, 10, 40, 100)
 SCALE_STEPS = (10, 20, 50, 100, 200, 500, 1000, 2000)
 
@@ -253,6 +262,116 @@ def gen_slides():
             if s["kind"] == "algae":
                 s["pts"] = [(px + dx, py + dy) for px, py in s["pts"]]
     return slides
+
+
+# ---------------------------------------------------------------- scans
+
+def find_scans():
+    """Locate Image of the Year files under the repo directory."""
+    if not HAVE_PIL:
+        return []
+    base = os.path.dirname(os.path.abspath(__file__))
+    folder = None
+    for root, dirs, _files in os.walk(base):
+        for d in dirs:
+            if d.lower() == "image-of-the-year":
+                folder = os.path.join(root, d)
+                break
+        if folder:
+            break
+    if not folder or not os.path.isdir(folder):
+        return []
+    out = []
+    for f in sorted(os.listdir(folder)):
+        if f.lower().endswith((".png", ".jpg", ".jpeg")):
+            out.append((_scan_label(f), os.path.join(folder, f)))
+    return out
+
+
+def _scan_label(filename):
+    """'Americas-Winner_Igor Siwanowicz.jpg' -> 'Igor Siwanowicz — Americas Winner'"""
+    stem = os.path.splitext(filename)[0]
+    if "_" in stem:
+        left, right = stem.split("_", 1)
+    else:
+        left, right = stem, ""
+    left = left.replace("-", " ").strip()
+    right = right.replace("-", " ").strip()
+    if "winner" in left.lower() or "mention" in left.lower():
+        award, author = left, right
+    else:
+        author, award = left, right
+    award = award.replace("Winner", "Winner").strip()
+    if award and "winner" not in award.lower() and "mention" not in award.lower():
+        award = award + " Winner"
+    author = author.strip()
+    if author and award:
+        return f"{author} — {award}"
+    return author or award or stem
+
+
+def draw_scan(cv, st, img, zoom=1.0, ui=False):
+    """Render a scan image into canvas cv (crop/zoom/brightness/blur)."""
+    cv.delete("all")
+    w = cv.winfo_width()
+    h = cv.winfo_height()
+    if w < 10 or h < 10:
+        return
+    Wd, Hd = img.size
+    frac = SCAN_FOV.get(st["mag"], 0.5) / zoom
+    fov_w = frac * Wd
+    fov_h = fov_w * h / w
+    if fov_w < Wd:
+        cx = clamp(st["stage_x"], fov_w / 2, Wd - fov_w / 2)
+    else:
+        cx = Wd / 2
+    if fov_h < Hd:
+        cy = clamp(st["stage_y"], fov_h / 2, Hd - fov_h / 2)
+    else:
+        cy = Hd / 2
+    box = (int(cx - fov_w / 2), int(cy - fov_h / 2),
+           int(cx + fov_w / 2), int(cy + fov_h / 2))
+    region = img.crop(box)
+    region = region.resize((w, h), Image.LANCZOS)
+
+    lamp = st.get("lamp", True)
+    lv = (st["light"] / 100.0) if lamp else 0.05
+    bright = 0.25 + 0.85 * lv
+    region = ImageEnhance.Brightness(region).enhance(bright)
+    region = ImageEnhance.Contrast(region).enhance(0.9 + 0.25 * lv)
+
+    # defocus: global blur proportional to distance from best focus
+    db = abs(st["focus"] - 0.5) * 2.0
+    if db > 0.03:
+        region = region.filter(ImageFilter.GaussianBlur(db * 9.0))
+
+    photo = ImageTk.PhotoImage(region)
+    cv._scan_photo = photo  # keep reference
+    cv.create_image(0, 0, image=photo, anchor="nw")
+
+    if ui:
+        ccx, ccy = w / 2, h / 2
+        cv.create_line(0, ccy, w, ccy, fill="#1f5a4a", stipple="gray50")
+        cv.create_line(ccx, 0, ccx, h, fill="#1f5a4a", stipple="gray50")
+        cv.create_oval(ccx - 18, ccy - 18, ccx + 18, ccy + 18,
+                       outline="#1f5a4a")
+        # scale bar (nominal µm per px)
+        world_px_per_um = 1.0 / SCAN_UM_PER_PX
+        scale = w / fov_w  # screen px per image px
+        target = 110.0
+        length = next((v for v in SCALE_STEPS
+                       if v * world_px_per_um * scale <= target),
+                      SCALE_STEPS[-1])
+        bw = length * world_px_per_um * scale
+        bx, by = w - bw - 18, h - 26
+        cv.create_line(bx, by, bx + bw, by, fill="#e8f0ea", width=2)
+        cv.create_line(bx, by - 4, bx, by + 4, fill="#e8f0ea", width=2)
+        cv.create_line(bx + bw, by - 4, bx + bw, by + 4, fill="#e8f0ea", width=2)
+        cv.create_text(bx + bw / 2, by - 10, text=f"{length} µm",
+                       fill="#9fd8c0", font=("Segoe UI", 8))
+        if st["mag"] == 100:
+            cv.create_text(10, 16, anchor="nw", text="100x — digital zoom",
+                           fill="#d8a05a", font=("Segoe UI", 9, "bold"))
 
 
 # ---------------------------------------------------------------- rendering
@@ -669,8 +788,15 @@ class MicroscopeApp:
         root.minsize(1100, 720)
 
         self.slides = gen_slides()
-        self.slide_idx = 0
-        self.captures = []  # list of (label, state_dict)
+        self.n_spec = len(self.slides)
+        self.slide_idx = 0          # absolute listbox index
+        self.mode = "spec"          # "spec" | "scan"
+        self.scan_files = find_scans()
+        self.scan_i = -1
+        self.scan_img = None        # PIL.Image (lazily loaded)
+        self.scan_thumb = None      # PhotoImage for minimap
+        self._scan_path = None
+        self.captures = []          # list of (label, state, payload)
         self.scanning = False
         self.scan_step_i = 0
 
@@ -727,6 +853,10 @@ class MicroscopeApp:
                                      font=("Segoe UI", 10), activestyle="none")
         for name, stain, *_ in self.slides:
             self.slide_list.insert("end", f"{name}  ·  {stain}")
+        if self.scan_files:
+            self.slide_list.insert("end", "─" * 30)
+            for label, _path in self.scan_files:
+                self.slide_list.insert("end", f"◈ {label}  ·  scan")
         self.slide_list.pack(fill="x", padx=8, pady=(0, 4))
         self.slide_list.selection_set(0)
         self.slide_list.bind("<<ListboxSelect>>", self._on_slide)
@@ -864,6 +994,25 @@ class MicroscopeApp:
 
     # ------------------------------------------------------------- state
 
+    def _world(self):
+        """(width, height) of the current specimen/scan in world units."""
+        if self.mode == "scan" and self.scan_img is not None:
+            return self.scan_img.size
+        return WORLD_W, WORLD_H
+
+    def _load_scan(self):
+        path = self.scan_files[self.scan_i][1]
+        if self.scan_img is not None and self._scan_path == path:
+            return
+        self._scan_path = path
+        img = Image.open(path)
+        img.load()
+        img.thumbnail((2560, 2560), Image.LANCZOS)
+        self.scan_img = img
+        t = img.copy()
+        t.thumbnail((200, 140), Image.LANCZOS)
+        self.scan_thumb = ImageTk.PhotoImage(t)
+
     def _on_slide(self, e=None):
         sel = self.slide_list.curselection()
         if not sel:
@@ -871,18 +1020,35 @@ class MicroscopeApp:
         idx = sel[0]
         if idx == self.slide_idx:
             return
+        total = self.n_spec + len(self.scan_files) + (1 if self.scan_files else 0)
+        if idx >= total or (self.scan_files and idx == self.n_spec):
+            return  # separator row
         self.slide_idx = idx
-        self.state["stage_x"] = WORLD_W / 2
-        self.state["stage_y"] = WORLD_H / 2
         self.state["focus"] = 0.5
         self.focus_base = 0.5
         self.fine_val = 0.5
-        self.state["mag"] = 10
+        if idx < self.n_spec:
+            self.mode = "spec"
+            self.state["mag"] = 10
+        else:
+            self.mode = "scan"
+            self.scan_i = idx - self.n_spec - (1 if self.scan_files else 0)
+            self._load_scan()
+            self.state["mag"] = 4
+        W, H = self._world()
+        self.state["stage_x"] = W / 2
+        self.state["stage_y"] = H / 2
         self._sync_knobs()
         self._update_slide_info()
         self.render()
 
     def _update_slide_info(self):
+        if self.mode == "scan":
+            label, path = self.scan_files[self.scan_i]
+            self.slide_info.config(
+                text=f"{label}\nImage of the Year winner\n"
+                     f"{os.path.basename(path)}")
+            return
         name, stain, desc, _, _bg = self.slides[self.slide_idx]
         self.slide_info.config(
             text=f"{name}\nStain: {stain}\n{desc}")
@@ -914,22 +1080,23 @@ class MicroscopeApp:
         self.render()
 
     def _k_x(self, v):
-        self.state["stage_x"] = v * WORLD_W
+        self.state["stage_x"] = v * self._world()[0]
         self.render()
 
     def _k_y(self, v):
-        self.state["stage_y"] = v * WORLD_H
+        self.state["stage_y"] = v * self._world()[1]
         self.render()
 
     def _sync_knobs(self):
         st = self.state
+        W, H = self._world()
         self.focus_base = st["focus"]
         self.fine_val = 0.5
         self.kn_light.set(st["light"], fire=False)
         self.kn_coarse.set(self.focus_base, fire=False)
         self.kn_fine.set(self.fine_val, fire=False)
-        self.kn_x.set(st["stage_x"] / WORLD_W, fire=False)
-        self.kn_y.set(st["stage_y"] / WORLD_H, fire=False)
+        self.kn_x.set(st["stage_x"] / W, fire=False)
+        self.kn_y.set(st["stage_y"] / H, fire=False)
 
     def _toggle_lamp(self):
         self.state["lamp"] = not self.state["lamp"]
@@ -938,16 +1105,18 @@ class MicroscopeApp:
         self.render()
 
     def _center(self):
-        self.state["stage_x"] = WORLD_W / 2
-        self.state["stage_y"] = WORLD_H / 2
+        W, H = self._world()
+        self.state["stage_x"] = W / 2
+        self.state["stage_y"] = H / 2
         self._sync_knobs()
         self.render()
 
     def _mini_click(self, e):
         w = max(self.mini.winfo_width(), 1)
         h = max(self.mini.winfo_height(), 1)
-        self.state["stage_x"] = clamp(e.x / w * WORLD_W, 0, WORLD_W)
-        self.state["stage_y"] = clamp(e.y / h * WORLD_H, 0, WORLD_H)
+        W, H = self._world()
+        self.state["stage_x"] = clamp(e.x / w * W, 0, W)
+        self.state["stage_y"] = clamp(e.y / h * H, 0, H)
         self._sync_knobs()
         self.render()
 
@@ -966,18 +1135,22 @@ class MicroscopeApp:
         if not self.scanning:
             return
         mag = self.state["mag"]
-        fov_w = FOV[mag]
+        W, H = self._world()
+        if self.mode == "scan":
+            fov_w = SCAN_FOV[mag] * W
+        else:
+            fov_w = FOV[mag]
         # estimate viewport aspect ~1.4
         row_h = fov_w * 1.4 * 0.85
         step = fov_w * 0.85
-        cols = max(1, int(WORLD_W / step))
-        rows = max(1, int(WORLD_H / row_h))
+        cols = max(1, int(W / step))
+        rows = max(1, int(H / row_h))
         i = self.scan_step_i
         col, row = i % cols, i // cols
-        x = min((col + 0.5) * step, WORLD_W)
-        y = min((row + 0.5) * row_h, WORLD_H)
+        x = min((col + 0.5) * step, W)
+        y = min((row + 0.5) * row_h, H)
         if (row % 2) == 1:
-            x = WORLD_W - x
+            x = W - x
         self.state["stage_x"] = x
         self.state["stage_y"] = y
         self._sync_knobs()
@@ -992,11 +1165,15 @@ class MicroscopeApp:
 
     def _capture(self):
         st = dict(self.state)
-        shapes = self.shapes()
-        label = (f"{self.slides[self.slide_idx][0]} · "
-                 f"{self.state['mag']}x · #{len(self.captures) + 1}")
-        self.captures.append((label, st, shapes,
-                              self.slides[self.slide_idx][4]))
+        if self.mode == "scan":
+            label = (f"{self.scan_files[self.scan_i][0]} · "
+                     f"{self.state['mag']}x · #{len(self.captures) + 1}")
+            payload = ("scan", self.scan_img)
+        else:
+            label = (f"{self.slides[self.slide_idx][0]} · "
+                     f"{self.state['mag']}x · #{len(self.captures) + 1}")
+            payload = ("spec", self.shapes(), self.slides[self.slide_idx][4])
+        self.captures.append((label, st, payload))
         self.cap_list.insert("end", label)
         self.cap_list.see("end")
 
@@ -1004,8 +1181,8 @@ class MicroscopeApp:
         sel = self.cap_list.curselection()
         if not sel:
             return
-        label, st, shapes, bg = self.captures[sel[0]]
-        CaptureWindow(self.root, label, st, shapes, bg)
+        label, st, payload = self.captures[sel[0]]
+        CaptureWindow(self.root, label, st, payload)
 
     def _clear_captures(self):
         self.captures.clear()
@@ -1014,22 +1191,30 @@ class MicroscopeApp:
     # ------------------------------------------------------------- render
 
     def shapes(self):
+        if self.mode != "spec":
+            return []
         return self.slides[self.slide_idx][3]
 
     def render(self):
         st = self.state
-        draw_scene(self.view, st, self.shapes(), ui=True,
-                   bg=self.slides[self.slide_idx][4])
+        if self.mode == "scan" and self.scan_img is not None:
+            draw_scan(self.view, st, self.scan_img, ui=True)
+            fov_txt = f"{SCAN_FOV[st['mag']] * 100:.0f}% of frame"
+        else:
+            draw_scene(self.view, st, self.shapes(), ui=True,
+                       bg=self.slides[self.slide_idx][4])
+            fov_txt = f"FOV {FOV[st['mag']]:.0f} µm"
         self._draw_mini()
-        fov = FOV[st["mag"]]
-        self.mag_label.config(text=f"{st['mag']}x  ·  FOV {fov:.0f} µm")
+        self.mag_label.config(text=f"{st['mag']}x  ·  {fov_txt}")
         self.stage_lbl.config(
-            text=f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f} µm")
+            text=f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}")
+        slide_name = (self.scan_files[self.scan_i][0] if self.mode == "scan"
+                      else self.slides[self.slide_idx][0])
         self.status.config(
             text=(f"Objective {st['mag']}x   |   Focus {st['focus'] * 100:.0f}%   "
                   f"|   Light {st['light'] * 100:.0f}%   |   Lamp "
                   f"{'ON' if st['lamp'] else 'OFF'}   |   Slide: "
-                  f"{self.slides[self.slide_idx][0]}   |   "
+                  f"{slide_name}   |   "
                   + ("SCANNING…" if self.scanning else
                      "Drag slide map to move stage · Scroll on captures to zoom")))
 
@@ -1041,23 +1226,38 @@ class MicroscopeApp:
             return
         cv.create_rectangle(1, 1, w - 1, h - 1, fill="#0a0c10",
                             outline=EDGE)
-        shapes = self.shapes()
-        for s in shapes:
-            px = s["x"] / WORLD_W * w
-            py = s["y"] / WORLD_H * h
-            cv.create_rectangle(px - 0.5, py - 0.5, px + 0.5, py + 0.5,
-                                fill="#3a4a55", outline="")
-        # viewport rectangle
         st = self.state
         mag = st["mag"]
-        fov_w = FOV[mag]
-        fov_h = fov_w * h / w
-        cx = clamp(st["stage_x"], fov_w / 2, WORLD_W - fov_w / 2)
-        cy = clamp(st["stage_y"], fov_h / 2, WORLD_H - fov_h / 2)
-        vx = (cx - fov_w / 2) / WORLD_W * w
-        vy = (cy - fov_h / 2) / WORLD_H * h
-        vw = fov_w / WORLD_W * w
-        vh = fov_h / WORLD_H * h
+        W, H = self._world()
+        if self.mode == "scan" and self.scan_thumb is not None:
+            tw, th = self.scan_thumb.width(), self.scan_thumb.height()
+            ox, oy = (w - tw) // 2, (h - th) // 2
+            cv.create_image(ox, oy, image=self.scan_thumb, anchor="nw")
+            fw = SCAN_FOV[mag] * W
+        else:
+            ox = oy = 0
+            tw, th = w, h
+            shapes = self.shapes()
+            for s in shapes:
+                px = s["x"] / W * w
+                py = s["y"] / H * h
+                cv.create_rectangle(px - 0.5, py - 0.5, px + 0.5, py + 0.5,
+                                    fill="#3a4a55", outline="")
+            fw = FOV[mag]
+        # viewport rectangle
+        fov_h = fw * h / w
+        cx = clamp(st["stage_x"], fw / 2, W - fw / 2)
+        cy = clamp(st["stage_y"], fov_h / 2, H - fov_h / 2)
+        if self.mode == "scan" and self.scan_thumb is not None:
+            sx = tw / W
+            sy = th / H
+        else:
+            sx = w / W
+            sy = h / H
+        vx = ox + (cx - fw / 2) * sx
+        vy = oy + (cy - fov_h / 2) * sy
+        vw = fw * sx
+        vh = fov_h * sy
         cv.create_rectangle(vx, vy, vx + vw, vy + vh,
                             outline=ACCENT, width=1)
 
@@ -1070,14 +1270,21 @@ class MicroscopeApp:
 class CaptureWindow(tk.Toplevel):
     """Zoomable / pannable viewer for a captured scene."""
 
-    def __init__(self, master, label, state, shapes, bg=None):
+    def __init__(self, master, label, state, payload):
         super().__init__(master)
         self.title(f"Capture — {label}")
         self.geometry("860x620")
         self.configure(bg=BG)
         self.st = dict(state)
-        self.shapes = shapes
-        self.bg = bg
+        self.kind = payload[0]
+        if self.kind == "scan":
+            self.img = payload[1]
+            self.shapes = None
+            self.bg = None
+        else:
+            self.img = None
+            self.shapes = payload[1]
+            self.bg = payload[2]
         self.zoom = 1.0
         self._drag = None
 
@@ -1103,7 +1310,16 @@ class CaptureWindow(tk.Toplevel):
         self.draw()
 
     def draw(self):
-        draw_scene(self.cv, self.st, self.shapes, zoom=self.zoom, bg=self.bg)
+        if self.kind == "scan":
+            draw_scan(self.cv, self.st, self.img, zoom=self.zoom)
+        else:
+            draw_scene(self.cv, self.st, self.shapes, zoom=self.zoom,
+                       bg=self.bg)
+
+    def _fov_w(self):
+        if self.kind == "scan":
+            return SCAN_FOV[self.st["mag"]] * self.img.size[0] / self.zoom
+        return FOV[self.st["mag"]] / self.zoom
 
     def _wheel(self, e):
         f = 1.12 if e.delta > 0 else 1 / 1.12
@@ -1117,7 +1333,7 @@ class CaptureWindow(tk.Toplevel):
         if not self._drag:
             return
         w = self.cv.winfo_width()
-        ppm = w / (FOV[self.st["mag"]] / self.zoom)
+        ppm = w / self._fov_w()
         dx = (self._drag[0] - e.x) / ppm
         dy = (self._drag[1] - e.y) / ppm
         self._drag = (e.x, e.y)
