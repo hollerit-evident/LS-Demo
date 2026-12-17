@@ -336,9 +336,9 @@ def draw_scan(cv, st, img, zoom=1.0, ui=False):
 
     lamp = st.get("lamp", True)
     lv = (st["light"] / 100.0) if lamp else 0.05
-    bright = 0.25 + 0.85 * lv
+    bright = 0.3 + 0.9 * lv
     region = ImageEnhance.Brightness(region).enhance(bright)
-    region = ImageEnhance.Contrast(region).enhance(0.9 + 0.25 * lv)
+    region = ImageEnhance.Contrast(region).enhance(0.95 + 0.15 * lv)
 
     # defocus: global blur proportional to distance from best focus
     db = abs(st["focus"] - 0.5) * 2.0
