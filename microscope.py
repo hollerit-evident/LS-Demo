@@ -798,14 +798,26 @@ class Btn(ctk.CTkButton):
 
 
 class SliderCtl(tk.Frame):
-    """Horizontal slider with a click-to-edit percent value."""
+    """Horizontal slider with a click-to-edit value.
 
-    def __init__(self, master, label, command, pct_max=100, length=120):
+    unit="%"  -> value is a percent of pct_max (default)
+    unit="px" -> value is in pixels; pct_max is the current range max and
+                  can change via set_range() (the slider itself stays
+                  normalized 0-10000 internally).
+    """
+
+    NORM_MAX = 10000.0
+
+    def __init__(self, master, label, command, pct_max=100, length=120,
+                 unit="%"):
         super().__init__(master, bg=BG)
         self.command = command
         self.pct_max = pct_max
+        self._px = unit == "px"
         self._pct = pct_max * 0.5
         self._guard = False
+        self._fmt = (lambda v: f"{v:.0f}") if self._px else \
+            (lambda v: f"{v:.0f}%")
         tk.Label(self, text=label, bg=BG, fg=DIM,
                  font=F_SMALL).pack()
         row = tk.Frame(self, bg=BG)
@@ -820,18 +832,16 @@ class SliderCtl(tk.Frame):
             b.bind("<ButtonPress-1>", lambda e, dd=d: self._step_start(dd))
             b.bind("<ButtonRelease-1>", self._step_stop)
             b.bind("<Leave>", self._step_stop)
-        self.var = tk.DoubleVar(value=self._pct)
-        self._slider = ctk.CTkSlider(row, from_=0, to=pct_max,
-                                     variable=self.var,
-                                     width=length, height=18,
-                                     fg_color=ELEV,
-                                     progress_color=ACCENT_DIM,
-                                     button_color=FG,
-                                     button_hover_color=ACCENT,
-                                     command=self._on_scale)
+        self.var = tk.DoubleVar(value=self._to_slider(self._pct))
+        self._slider = ctk.CTkSlider(
+            row, from_=0, to=self.NORM_MAX if self._px else pct_max,
+            variable=self.var, width=length, height=18,
+            fg_color=ELEV, progress_color=ACCENT_DIM,
+            button_color=FG, button_hover_color=ACCENT,
+            command=self._on_scale)
         self._slider.pack(side="left", padx=6)
         self.btn_plus.pack(side="left", padx=(6, 0))
-        self.val = tk.Label(self, text=f"{self._pct:.0f}%", bg=BG,
+        self.val = tk.Label(self, text=self._fmt(self._pct), bg=BG,
                             fg=ACCENT, font=F_MED,
                             cursor="xterm")
         self.val.pack()
@@ -839,6 +849,21 @@ class SliderCtl(tk.Frame):
         self._entry = None
         self._rep = None
         self._refresh_buttons()
+
+    def _to_slider(self, v):
+        if self._px and self.pct_max > 0:
+            return v / self.pct_max * self.NORM_MAX
+        return v
+
+    def _from_slider(self, v):
+        if self._px and self.pct_max > 0:
+            return v / self.NORM_MAX * self.pct_max
+        return v
+
+    def set_range(self, maxv):
+        """Change the maximum value (px mode only)."""
+        self.pct_max = maxv
+        self.set_pct(self._pct, fire=False)
 
     def _refresh_buttons(self):
         self.btn_minus.configure(
@@ -860,14 +885,15 @@ class SliderCtl(tk.Frame):
             self._rep = None
 
     def _step(self, d):
-        step = max(1.0, self.pct_max / 100.0)
+        div = 200.0 if self._px else 100.0
+        step = max(1.0, self.pct_max / div)
         self.set_pct(self._pct + d * step)
 
     def _on_scale(self, v):
         if self._guard:
             return
-        self._pct = float(v)
-        self.val.config(text=f"{self._pct:.0f}%")
+        self._pct = self._from_slider(float(v))
+        self.val.config(text=self._fmt(self._pct))
         self._refresh_buttons()
         if self.command:
             self.command(self._pct)
@@ -875,9 +901,9 @@ class SliderCtl(tk.Frame):
     def set_pct(self, pct, fire=True):
         self._pct = clamp(pct, 0.0, self.pct_max)
         self._guard = not fire
-        self.var.set(self._pct)
+        self.var.set(self._to_slider(self._pct))
         self._guard = False
-        self.val.config(text=f"{self._pct:.0f}%")
+        self.val.config(text=self._fmt(self._pct))
         self._refresh_buttons()
         if fire and self.command:
             self.command(self._pct)
@@ -904,7 +930,7 @@ class SliderCtl(tk.Frame):
             return
         self._entry = None
         try:
-            pct = float(ent.get().strip().rstrip("%"))
+            pct = float(ent.get().strip().rstrip("%").removesuffix("px"))
         except ValueError:
             pct = self._pct
         ent.destroy()
@@ -958,6 +984,9 @@ class MicroscopeApp:
 
         if self.scan_files:
             self._load_scan()
+        W0, H0 = self._world()
+        self.state["stage_x"] = W0 / 2
+        self.state["stage_y"] = H0 / 2
 
         self._build()
         self._set_mag(self.state["mag"])
@@ -1179,9 +1208,9 @@ class MicroscopeApp:
         self.ctl_fine = SliderCtl(kn, "FINE", self._k_fine,
                                   pct_max=200, length=130)
         self.ctl_x = SliderCtl(kn, "STAGE X", self._k_x,
-                               pct_max=100, length=130)
+                               pct_max=100, length=130, unit="px")
         self.ctl_y = SliderCtl(kn, "STAGE Y", self._k_y,
-                               pct_max=100, length=130)
+                               pct_max=100, length=130, unit="px")
         for ctl in (self.ctl_light, self.ctl_coarse, self.ctl_fine,
                     self.ctl_x, self.ctl_y):
             ctl.pack(side="left", expand=True, padx=4, pady=4)
@@ -1429,11 +1458,11 @@ class MicroscopeApp:
         self.render()
 
     def _k_x(self, v):
-        self.state["stage_x"] = v / 100.0 * self._world()[0]
+        self.state["stage_x"] = clamp(v, 0.0, self._world()[0])
         self.render()
 
     def _k_y(self, v):
-        self.state["stage_y"] = v / 100.0 * self._world()[1]
+        self.state["stage_y"] = clamp(v, 0.0, self._world()[1])
         self.render()
 
     def _sync_knobs(self):
@@ -1444,8 +1473,10 @@ class MicroscopeApp:
         self.ctl_light.set_pct(st["light"], fire=False)
         self.ctl_coarse.set_pct(self.focus_base * 100.0, fire=False)
         self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
-        self.ctl_x.set_pct(st["stage_x"] / W * 100.0, fire=False)
-        self.ctl_y.set_pct(st["stage_y"] / H * 100.0, fire=False)
+        self.ctl_x.set_range(W)
+        self.ctl_y.set_range(H)
+        self.ctl_x.set_pct(st["stage_x"], fire=False)
+        self.ctl_y.set_pct(st["stage_y"], fire=False)
 
     def _set_img_mode(self, m):
         self.state["img_mode"] = m
