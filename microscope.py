@@ -808,24 +808,67 @@ class SliderCtl(tk.Frame):
         self._guard = False
         tk.Label(self, text=label, bg=BG, fg=DIM,
                  font=F_SMALL).pack()
+        row = tk.Frame(self, bg=BG)
+        row.pack()
+        btn_kw = dict(width=30, height=30, corner_radius=8,
+                      fg_color=BTN2, text_color=FG,
+                      hover_color=ACCENT_HOVER, font=F_HEAD)
+        self.btn_minus = ctk.CTkButton(row, text="\u2212", **btn_kw)
+        self.btn_plus = ctk.CTkButton(row, text="+", **btn_kw)
+        self.btn_minus.pack(side="left", padx=(0, 6))
+        for b, d in ((self.btn_minus, -1), (self.btn_plus, 1)):
+            b.bind("<ButtonPress-1>", lambda e, dd=d: self._step_start(dd))
+            b.bind("<ButtonRelease-1>", self._step_stop)
+            b.bind("<Leave>", self._step_stop)
         self.var = tk.DoubleVar(value=self._pct)
-        ctk.CTkSlider(self, from_=0, to=pct_max, variable=self.var,
-                      width=length, height=16,
-                      fg_color=ELEV, progress_color=ACCENT_DIM,
-                      button_color=FG, button_hover_color=ACCENT,
-                      command=self._on_scale).pack(pady=4)
+        self._slider = ctk.CTkSlider(row, from_=0, to=pct_max,
+                                     variable=self.var,
+                                     width=length, height=18,
+                                     fg_color=ELEV,
+                                     progress_color=ACCENT_DIM,
+                                     button_color=FG,
+                                     button_hover_color=ACCENT,
+                                     command=self._on_scale)
+        self._slider.pack(side="left", padx=6)
+        self.btn_plus.pack(side="left", padx=(6, 0))
         self.val = tk.Label(self, text=f"{self._pct:.0f}%", bg=BG,
                             fg=ACCENT, font=F_MED,
                             cursor="xterm")
         self.val.pack()
         self.val.bind("<Button-1>", self._edit)
         self._entry = None
+        self._rep = None
+        self._refresh_buttons()
+
+    def _refresh_buttons(self):
+        self.btn_minus.configure(
+            state="disabled" if self._pct <= 0 else "normal")
+        self.btn_plus.configure(
+            state="disabled" if self._pct >= self.pct_max else "normal")
+
+    def _step_start(self, d):
+        self._step(d)
+        self._rep = self.after(350, self._rep_tick, d)
+
+    def _rep_tick(self, d):
+        self._step(d)
+        self._rep = self.after(90, self._rep_tick, d)
+
+    def _step_stop(self, e=None):
+        if self._rep is not None:
+            self.after_cancel(self._rep)
+            self._rep = None
+
+    def _step(self, d):
+        step = max(1.0, self.pct_max / 100.0)
+        self.set_pct(self._pct + d * step)
 
     def _on_scale(self, v):
         if self._guard:
             return
         self._pct = float(v)
         self.val.config(text=f"{self._pct:.0f}%")
+        self._refresh_buttons()
         if self.command:
             self.command(self._pct)
 
@@ -835,6 +878,7 @@ class SliderCtl(tk.Frame):
         self.var.set(self._pct)
         self._guard = False
         self.val.config(text=f"{self._pct:.0f}%")
+        self._refresh_buttons()
         if fire and self.command:
             self.command(self._pct)
 
