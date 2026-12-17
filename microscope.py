@@ -38,7 +38,7 @@ def graymix(c, t):
 
 # ---------------------------------------------------------------- specimen
 
-WORLD_W, WORLD_H = 24000.0, 16000.0
+WORLD_W, WORLD_H = 16000.0, 10000.0
 FOV = {4: 6000.0, 10: 2400.0, 40: 600.0, 100: 240.0}
 OBJECTIVES = (4, 10, 40, 100)
 SCALE_STEPS = (10, 20, 50, 100, 200, 500, 1000, 2000)
@@ -61,27 +61,37 @@ def _strand(rng, x, y, length, segs=8, wobble=60.0):
     return pts
 
 
+def _grain(rng, n, c="#6a6a72"):
+    """Subtle background particulates for specimen-film texture."""
+    return [dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
+                 z=rng.uniform(0, 1), kind="coccus",
+                 r=rng.uniform(0.7, 1.8), c=c) for _ in range(n)]
+
+
 def gen_slides():
-    """Return list of (name, stain, description, shapes)."""
+    """Return list of (name, stain, description, shapes, background)."""
     slides = []
 
     # --- 1. Blood smear -------------------------------------------------
     rng = random.Random(11)
     sh = []
-    for _ in range(2600):
+    for _ in range(8000):
         sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
                        z=rng.betavariate(2, 2), kind="rbc", r=rng.uniform(3.5, 5.2),
-                       c=rng.choice(("#d98a94", "#cf7f8a", "#e09aa4"))))
-    for _ in range(30):
+                       c=rng.choice(("#d98a94", "#cf7f8a", "#e09aa4",
+                                     "#c87a86", "#e8a4ac"))))
+    for _ in range(60):
         sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
                        z=rng.uniform(0.3, 0.9), kind="wbc", r=rng.uniform(6.5, 8.5),
-                       c="#e8eef5"))
-    for _ in range(420):
+                       c="#eef2f8"))
+    for _ in range(1500):
         sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
                        z=rng.uniform(0, 1), kind="plt", r=rng.uniform(0.8, 1.6),
                        c="#8a5aa8"))
+    sh += _grain(rng, 500, "#7a4a4e")
     slides.append(("Blood Smear", "Wright's stain",
-                   "Erythrocytes (RBCs), leukocytes (WBCs) and platelets.", sh))
+                   "Erythrocytes (RBCs), leukocytes (WBCs) and platelets.",
+                   sh, "#6a2028"))
 
     # --- 2. Elodea leaf --------------------------------------------------
     rng = random.Random(23)
@@ -91,58 +101,62 @@ def gen_slides():
     rows = int(WORLD_H / cell_h)
     for iy in range(rows + 1):
         for ix in range(cols + 1):
-            if rng.random() < 0.12:
+            if rng.random() < 0.1:
                 continue
-            x = ix * cell_w + rng.uniform(-6, 6)
-            y = iy * cell_h + rng.uniform(-4, 4)
+            x = ix * cell_w + rng.uniform(-8, 8)
+            y = iy * cell_h + rng.uniform(-6, 6)
             sh.append(dict(x=x, y=y, z=clamp(rng.gauss(0.5, 0.08), 0, 1),
-                           kind="plant", rx=cell_w * rng.uniform(0.42, 0.5),
-                           ry=cell_h * rng.uniform(0.42, 0.5), c="#7fae5a"))
+                           kind="plant", rx=cell_w * rng.uniform(0.44, 0.5),
+                           ry=cell_h * rng.uniform(0.44, 0.5), c="#7fae5a"))
+    sh += _grain(rng, 300, "#3a5a30")
     slides.append(("Elodea Leaf", "Unstained, live",
-                   "Plant cells with cell walls, chloroplasts and a large vacuole.", sh))
+                   "Plant cells with cell walls, chloroplasts and a large vacuole.",
+                   sh, "#1c4a30"))
 
     # --- 3. Onion epidermis ----------------------------------------------
     rng = random.Random(37)
     sh = []
-    for iy in range(30):
-        for ix in range(60):
+    for iy in range(24):
+        for ix in range(46):
             if rng.random() < 0.06:
                 continue
-            x = ix * 420.0 + rng.uniform(-20, 20)
-            y = iy * 540.0 + rng.uniform(-20, 20)
+            x = ix * 360.0 + rng.uniform(-20, 20)
+            y = iy * 430.0 + rng.uniform(-20, 20)
             sh.append(dict(x=x, y=y, z=clamp(rng.gauss(0.5, 0.06), 0, 1),
-                           kind="onion", rx=rng.uniform(170, 210), ry=rng.uniform(230, 270),
-                           c="#d8cfe8"))
+                           kind="onion", rx=rng.uniform(150, 185),
+                           ry=rng.uniform(195, 230), c="#d8cfe8"))
+    sh += _grain(rng, 300, "#4a4470")
     slides.append(("Onion Epidermis", "Iodine",
-                   "Large brick-like plant epidermal cells.", sh))
+                   "Large brick-like plant epidermal cells.",
+                   sh, "#383060"))
 
     # --- 4. Pond water ----------------------------------------------------
     rng = random.Random(51)
     sh = []
-    for _ in range(180):
+    for _ in range(400):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.1, 0.9), kind="debris",
                        r=15.0, pts=_blob(rng, 7, 8, 22), c="#9aa4a8"))
-    for _ in range(70):
+    for _ in range(160):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
-        ln = rng.uniform(300, 700)
+        ln = rng.uniform(400, 900)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.2, 0.8), kind="algae",
                        pts=_strand(rng, x - ln / 2, y, ln), c="#4a8a3a"))
-    for _ in range(20):
+    for _ in range(50):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.4, 0.8), kind="para",
-                       rx=rng.uniform(90, 150), ry=rng.uniform(28, 45),
-                       a=rng.uniform(0, math.pi), c="#cfe0d8"))
-    for _ in range(18):
+                       rx=rng.uniform(140, 230), ry=rng.uniform(45, 75),
+                       a=rng.uniform(0, math.pi), c="#d8ece2"))
+    for _ in range(35):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.3, 0.8), kind="amoeba",
-                       r=55.0, pts=_blob(rng, 13, 25, 55), c="#bcd0c0"))
-    for _ in range(14):
+                       r=70.0, pts=_blob(rng, 14, 30, 75), c="#c8dcc8"))
+    for _ in range(35):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0.4, 0.8), kind="euglena",
-                       rx=rng.uniform(60, 90), ry=rng.uniform(18, 28),
-                       a=rng.uniform(0, math.pi), c="#7ab86a"))
-    for _ in range(320):
+                       rx=rng.uniform(90, 150), ry=rng.uniform(28, 48),
+                       a=rng.uniform(0, math.pi), c="#8ac878"))
+    for _ in range(500):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         a = rng.uniform(0, math.pi)
         ln = rng.uniform(4, 9)
@@ -150,67 +164,76 @@ def gen_slides():
                        x2=x + math.cos(a) * ln, y2=y + math.sin(a) * ln,
                        r=rng.uniform(1.2, 1.8),
                        c=rng.choice(("#5a9a4a", "#6aa84a", "#4a8a6a"))))
+    sh += _grain(rng, 400, "#3a5a40")
     slides.append(("Pond Water", "Unstained, live",
-                   "Protozoa (Paramecium, Amoeba, Euglena), algae and debris.", sh))
+                   "Protozoa (Paramecium, Amoeba, Euglena), algae and debris.",
+                   sh, "#1c4a34"))
 
     # --- 5. Gram stain ----------------------------------------------------
     rng = random.Random(67)
     sh = []
     # microcolonies: clusters of rods around random centers
     centers = [(rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H))
-               for _ in range(46)]
+               for _ in range(70)]
     for cx, cy in centers:
-        n = rng.randint(18, 42)
+        n = rng.randint(25, 55)
         for _ in range(n):
-            x = clamp(cx + rng.gauss(0, 130), 0, WORLD_W)
-            y = clamp(cy + rng.gauss(0, 130), 0, WORLD_H)
+            x = clamp(cx + rng.gauss(0, 110), 0, WORLD_W)
+            y = clamp(cy + rng.gauss(0, 110), 0, WORLD_H)
             a = rng.uniform(0, math.pi)
-            ln = rng.uniform(7, 15)
+            ln = rng.uniform(9, 18)
             sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="bact",
                            x2=x + math.cos(a) * ln, y2=y + math.sin(a) * ln,
-                           r=rng.uniform(1.8, 2.8),
-                           c=rng.choice(("#8e6bbf", "#7a5aa8", "#a080c8"))))
-    # scattered background flora
-    for _ in range(500):
+                           r=rng.uniform(2.2, 3.4),
+                           c=rng.choice(("#8e6bbf", "#7a5aa8", "#a080c8",
+                                         "#9a76c0"))))
+    # scattered background flora — purple rods + pink Gram-negative cocci
+    for _ in range(900):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         a = rng.uniform(0, math.pi)
-        ln = rng.uniform(7, 15)
+        ln = rng.uniform(9, 18)
         sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="bact",
                        x2=x + math.cos(a) * ln, y2=y + math.sin(a) * ln,
-                       r=rng.uniform(1.8, 2.8),
+                       r=rng.uniform(2.2, 3.4),
                        c=rng.choice(("#8e6bbf", "#a080c8"))))
-    for _ in range(350):
-        sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
-                       z=rng.uniform(0, 1), kind="coccus",
-                       r=rng.uniform(1.6, 2.6), c="#8e6bbf"))
+    for _ in range(600):
+        x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
+        sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="coccus",
+                       r=rng.uniform(2.0, 3.2),
+                       c=rng.choice(("#c08090", "#b07080", "#8e6bbf"))))
+    sh += _grain(rng, 400, "#4a3a60")
     slides.append(("Gram Stain", "Crystal violet / safranin",
-                   "Bacterial rods and cocci — purple = Gram-positive.", sh))
+                   "Bacterial rods and cocci — purple = Gram-positive, pink = Gram-negative.",
+                   sh, "#3a2a55"))
 
     # --- 6. H&E histology -------------------------------------------------
     rng = random.Random(83)
     sh = []
-    for _ in range(95):
+    for _ in range(170):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
-        r = rng.uniform(180, 420)
+        r = rng.uniform(160, 340)
         sh.append(dict(x=x, y=y, z=clamp(rng.gauss(0.5, 0.12), 0, 1),
-                       kind="tissue", pts=_blob(rng, 12, r * 0.55, r),
+                       kind="tissue", pts=_blob(rng, 13, r * 0.5, r),
                        nuc=r * rng.uniform(0.25, 0.4),
-                       c=rng.choice(("#e8b8c0", "#d8a8b8", "#c898b0", "#e0c0b8"))))
-    for _ in range(60):
+                       c=rng.choice(("#e8b8c0", "#d8a8b8", "#c898b0",
+                                     "#e0c0b8", "#d0a8a0"))))
+    for _ in range(110):
         x, y = rng.uniform(0, WORLD_W), rng.uniform(0, WORLD_H)
         sh.append(dict(x=x, y=y, z=rng.uniform(0, 1), kind="fiber",
-                       x2=x + rng.uniform(-600, 600), y2=y + rng.uniform(-600, 600),
-                       x3=x + rng.uniform(-300, 300), y3=y + rng.uniform(-300, 300),
+                       x2=x + rng.uniform(-500, 500), y2=y + rng.uniform(-500, 500),
+                       x3=x + rng.uniform(-260, 260), y3=y + rng.uniform(-260, 260),
                        w=rng.uniform(6, 14), c="#e0a0a8"))
-    for _ in range(120):
+    for _ in range(260):
         sh.append(dict(x=rng.uniform(0, WORLD_W), y=rng.uniform(0, WORLD_H),
                        z=rng.uniform(0.6, 1), kind="nucdot",
                        r=rng.uniform(6, 14), c="#6a3a5a"))
+    sh += _grain(rng, 300, "#5a3040")
     slides.append(("Tissue Section", "Hematoxylin & Eosin",
-                   "Eukaryotic cells with basophilic nuclei in eosin-stained cytoplasm.", sh))
+                   "Eukaryotic cells with basophilic nuclei in eosin-stained cytoplasm.",
+                   sh, "#4a2038"))
 
     # center every slide on a region of interest
-    for _, _, _, sh in slides:
+    for _, _, _, sh, _bg in slides:
         cx = sum(s["x"] for s in sh) / len(sh)
         cy = sum(s["y"] for s in sh) / len(sh)
         dx, dy = WORLD_W / 2 - cx, WORLD_H / 2 - cy
@@ -251,7 +274,7 @@ def _stipple(t):
     return "gray90"
 
 
-def draw_scene(cv, st, shapes, zoom=1.0, ui=False, vw=None, vh=None):
+def draw_scene(cv, st, shapes, zoom=1.0, ui=False, bg=None, vw=None, vh=None):
     """Render the specimen into canvas cv.
 
     st: dict with stage_x, stage_y, mag, focus, light, lamp.
@@ -275,6 +298,9 @@ def draw_scene(cv, st, shapes, zoom=1.0, ui=False, vw=None, vh=None):
     focus = st["focus"]
     oil = mag == 100
 
+    if bg:
+        cv.create_rectangle(0, 0, w, h, fill=mul(bg, light), outline="")
+
     def P(x, y):
         return ((x - x0) * ppm, (y - y0) * ppm)
 
@@ -290,6 +316,8 @@ def draw_scene(cv, st, shapes, zoom=1.0, ui=False, vw=None, vh=None):
         col = _eff_color(s, light, t)
         edge = graymix(col, 0.25)
         kind = s["kind"]
+        if kind in ("plant", "onion"):
+            edge = mul(s.get("c", "#888888"), light * 0.5)
 
         if kind in ("rbc", "wbc", "plt", "coccus", "nucdot", "debris",
                     "amoeba"):
@@ -308,12 +336,13 @@ def draw_scene(cv, st, shapes, zoom=1.0, ui=False, vw=None, vh=None):
                 cv.create_oval(px - rx, py - rx * 0.85, px + rx, py + rx * 0.85,
                                fill=col, outline=edge, stipple=stip, width=1)
                 if rx > 4:
-                    for _ in range(4):
-                        lx = px + rng_off(s, -0.5) * rx * 0.45
-                        ly = py + rng_off(s, -0.5) * rx * 0.4
-                        lr = rx * 0.22
+                    # lobed nucleus: cluster of dark granules
+                    for _ in range(6):
+                        lx = px + rng_off(s, -0.5) * rx * 0.4
+                        ly = py + rng_off(s, -0.5) * rx * 0.38
+                        lr = rx * rng.uniform(0.16, 0.24)
                         cv.create_oval(lx - lr, ly - lr, lx + lr, ly + lr,
-                                       fill="#5a3a7a", stipple=stip)
+                                       fill="#4a2a5a", stipple=stip)
             elif kind in ("plt", "coccus", "nucdot"):
                 cv.create_oval(px - rx, py - rx, px + rx, py + rx,
                                fill=col, outline=edge, stipple=stip)
@@ -654,7 +683,7 @@ class MicroscopeApp:
                                      selectforeground="#eafff8",
                                      highlightthickness=0, bd=0,
                                      font=("Segoe UI", 10), activestyle="none")
-        for name, stain, _, _ in self.slides:
+        for name, stain, *_ in self.slides:
             self.slide_list.insert("end", f"{name}  ·  {stain}")
         self.slide_list.pack(fill="x", padx=8, pady=(0, 4))
         self.slide_list.selection_set(0)
@@ -809,7 +838,7 @@ class MicroscopeApp:
         self.render()
 
     def _update_slide_info(self):
-        name, stain, desc, _ = self.slides[self.slide_idx]
+        name, stain, desc, _, _bg = self.slides[self.slide_idx]
         self.slide_info.config(
             text=f"{name}\nStain: {stain}\n{desc}")
 
@@ -921,7 +950,8 @@ class MicroscopeApp:
         shapes = self.shapes()
         label = (f"{self.slides[self.slide_idx][0]} · "
                  f"{self.state['mag']}x · #{len(self.captures) + 1}")
-        self.captures.append((label, st, shapes))
+        self.captures.append((label, st, shapes,
+                              self.slides[self.slide_idx][4]))
         self.cap_list.insert("end", label)
         self.cap_list.see("end")
 
@@ -929,8 +959,8 @@ class MicroscopeApp:
         sel = self.cap_list.curselection()
         if not sel:
             return
-        label, st, shapes = self.captures[sel[0]]
-        CaptureWindow(self.root, label, st, shapes)
+        label, st, shapes, bg = self.captures[sel[0]]
+        CaptureWindow(self.root, label, st, shapes, bg)
 
     def _clear_captures(self):
         self.captures.clear()
@@ -943,7 +973,8 @@ class MicroscopeApp:
 
     def render(self):
         st = self.state
-        draw_scene(self.view, st, self.shapes(), ui=True)
+        draw_scene(self.view, st, self.shapes(), ui=True,
+                   bg=self.slides[self.slide_idx][4])
         self._draw_mini()
         fov = FOV[st["mag"]]
         self.mag_label.config(text=f"{st['mag']}x  ·  FOV {fov:.0f} µm")
@@ -994,13 +1025,14 @@ class MicroscopeApp:
 class CaptureWindow(tk.Toplevel):
     """Zoomable / pannable viewer for a captured scene."""
 
-    def __init__(self, master, label, state, shapes):
+    def __init__(self, master, label, state, shapes, bg=None):
         super().__init__(master)
         self.title(f"Capture — {label}")
         self.geometry("860x620")
         self.configure(bg=BG)
         self.st = dict(state)
         self.shapes = shapes
+        self.bg = bg
         self.zoom = 1.0
         self._drag = None
 
@@ -1022,7 +1054,7 @@ class CaptureWindow(tk.Toplevel):
         self.draw()
 
     def draw(self):
-        draw_scene(self.cv, self.st, self.shapes, zoom=self.zoom)
+        draw_scene(self.cv, self.st, self.shapes, zoom=self.zoom, bg=self.bg)
 
     def _wheel(self, e):
         f = 1.12 if e.delta > 0 else 1 / 1.12
