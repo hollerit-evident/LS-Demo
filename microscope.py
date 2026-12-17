@@ -14,6 +14,7 @@ from tkinter import font as tkfont
 
 try:
     from PIL import Image, ImageEnhance, ImageFilter, ImageTk
+    Image.MAX_IMAGE_PIXELS = None  # local trusted scans can be huge
     HAVE_PIL = True
 except ImportError:
     HAVE_PIL = False
@@ -795,15 +796,16 @@ class MicroscopeApp:
         root.configure(bg=BG)
         root.minsize(1100, 720)
 
-        self.slides = gen_slides()
-        self.n_spec = len(self.slides)
+        self.slides = []            # procedural specimens disabled
+        self.n_spec = 0
         self.slide_idx = 0          # absolute listbox index
-        self.mode = "spec"          # "spec" | "scan"
+        self.mode = "scan"          # "spec" | "scan"
         self.scan_files = find_scans()
-        self.scan_i = -1
+        self.scan_i = 0
         self.scan_img = None        # PIL.Image (lazily loaded)
         self.scan_thumb = None      # PhotoImage for minimap
         self._scan_path = None
+        self._sep_idx = -1          # listbox index of the separator row
         self.captures = []          # list of (label, state, payload)
         self.scanning = False
         self.scan_step_i = 0
@@ -817,6 +819,9 @@ class MicroscopeApp:
         self.img_logo = _load_logo("evident-logo-primary-rgb-rev.png", 120)
         self.img_logo_sm = _load_logo(
             "evident-logo-secondary-rgb-rev.png", 95)
+
+        if self.scan_files:
+            self._load_scan()
 
         self._build()
         self._set_mag(self.state["mag"])
@@ -853,20 +858,23 @@ class MicroscopeApp:
         left = tk.Frame(body, bg=PANEL, width=250)
         left.pack(side="left", fill="y", padx=(10, 0), pady=10)
         left.pack_propagate(False)
-        self._section(left, "SPECIMEN SLIDES")
+        self._section(left, "SCAN SLIDES")
         self.slide_list = tk.Listbox(left, bg="#12151b", fg=FG,
                                      selectbackground=ACCENT_DIM,
                                      selectforeground="#eafff8",
                                      highlightthickness=0, bd=0,
                                      font=("Segoe UI", 10), activestyle="none")
+        self._sep_idx = -1
         for name, stain, *_ in self.slides:
             self.slide_list.insert("end", f"{name}  ·  {stain}")
-        if self.scan_files:
+        if self.slides and self.scan_files:
+            self._sep_idx = self.n_spec
             self.slide_list.insert("end", "─" * 30)
-            for label, _path in self.scan_files:
-                self.slide_list.insert("end", f"◈ {label}  ·  scan")
+        for label, _path in self.scan_files:
+            self.slide_list.insert("end", f"◈ {label}  ·  scan")
         self.slide_list.pack(fill="x", padx=8, pady=(0, 4))
-        self.slide_list.selection_set(0)
+        if self.slide_list.size():
+            self.slide_list.selection_set(0)
         self.slide_list.bind("<<ListboxSelect>>", self._on_slide)
 
         self.slide_info = tk.Label(left, text="", bg=PANEL, fg=DIM,
@@ -1029,8 +1037,9 @@ class MicroscopeApp:
         idx = sel[0]
         if idx == self.slide_idx:
             return
-        total = self.n_spec + len(self.scan_files) + (1 if self.scan_files else 0)
-        if idx >= total or (self.scan_files and idx == self.n_spec):
+        total = (self.n_spec + len(self.scan_files)
+                 + (1 if self._sep_idx >= 0 else 0))
+        if idx >= total or idx == self._sep_idx:
             return  # separator row
         self.slide_idx = idx
         self.state["focus"] = 0.5
@@ -1041,7 +1050,7 @@ class MicroscopeApp:
             self.state["mag"] = 10
         else:
             self.mode = "scan"
-            self.scan_i = idx - self.n_spec - (1 if self.scan_files else 0)
+            self.scan_i = idx - self.n_spec - (1 if self._sep_idx >= 0 else 0)
             self._load_scan()
             self.state["mag"] = 4
         W, H = self._world()
@@ -1209,16 +1218,21 @@ class MicroscopeApp:
         if self.mode == "scan" and self.scan_img is not None:
             draw_scan(self.view, st, self.scan_img, ui=True)
             fov_txt = f"{SCAN_FOV[st['mag']] * 100:.0f}% of frame"
-        else:
+        elif self.slides:
             draw_scene(self.view, st, self.shapes(), ui=True,
                        bg=self.slides[self.slide_idx][4])
             fov_txt = f"FOV {FOV[st['mag']]:.0f} µm"
+        else:
+            self.view.delete("all")
+            fov_txt = ""
         self._draw_mini()
         self.mag_label.config(text=f"{st['mag']}x  ·  {fov_txt}")
         self.stage_lbl.config(
             text=f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}")
-        slide_name = (self.scan_files[self.scan_i][0] if self.mode == "scan"
-                      else self.slides[self.slide_idx][0])
+        slide_name = (self.scan_files[self.scan_i][0]
+                      if self.mode == "scan" and self.scan_files
+                      else (self.slides[self.slide_idx][0]
+                            if self.slides else "—"))
         self.status.config(
             text=(f"Objective {st['mag']}x   |   Focus {st['focus'] * 100:.0f}%   "
                   f"|   Light {st['light']:.0f}%   |   Lamp "
