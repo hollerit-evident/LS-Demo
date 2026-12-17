@@ -1514,9 +1514,9 @@ class MicroscopeApp:
         self.render()
 
     def _k_y(self, v):
-        # center origin: v is signed offset (+=up); topleft: v is px from top
+        # -=up, +=down in both origins (image y grows downward)
         _W, H = self._world()
-        y = H / 2 - v if self.stage_origin == "center" else v
+        y = H / 2 + v if self.stage_origin == "center" else v
         self.state["stage_y"] = clamp(y, 0.0, H)
         self.render()
 
@@ -1543,7 +1543,7 @@ class MicroscopeApp:
             self.ctl_x.set_range(W, vmin=-W / 2)
             self.ctl_y.set_range(H, vmin=-H / 2)
             self.ctl_x.set_pct(st["stage_x"] - W / 2, fire=False)
-            self.ctl_y.set_pct(H / 2 - st["stage_y"], fire=False)
+            self.ctl_y.set_pct(st["stage_y"] - H / 2, fire=False)
         else:
             self.ctl_x.set_signed(False)
             self.ctl_y.set_signed(False)
@@ -1816,7 +1816,7 @@ class MicroscopeApp:
         self.mag_label.config(text=f"{st['mag']}x  ·  {fov_txt}{ztxt}")
         Wd, Hd = self._world()
         if self.stage_origin == "center":
-            sx, sy = st["stage_x"] - Wd / 2, Hd / 2 - st["stage_y"]
+            sx, sy = st["stage_x"] - Wd / 2, st["stage_y"] - Hd / 2
             pos = f"X {sx:+.0f}  Y {sy:+.0f}"
         else:
             pos = f"X {st['stage_x']:.0f}  Y {st['stage_y']:.0f}"
