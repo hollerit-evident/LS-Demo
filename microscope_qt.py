@@ -548,6 +548,17 @@ class Viewport(QGraphicsView):
                        QColor(ACCENT))
             p.setPen(QPen(QColor(ACCENT), 2))
             p.drawLine(int(hx), int(hy), int(hx), int(hy + th))
+        # mosaic tour overlay
+        m = getattr(self.app, "_mosaic", None)
+        if m:
+            n = len(m["pos"])
+            i = min(m["i"], n - 1)
+            p.setPen(QColor(ACCENT))
+            p.setFont(F_MED)
+            p.drawText(14, 26, f"MOSAIC {i + 1}/{n}")
+            if m["phase"] == "dwell":
+                p.setPen(QPen(QColor(ACCENT), 3))
+                p.drawRect(QRectF(10, 10, w - 20, h - 20))
         p.end()
 
 
@@ -1613,19 +1624,74 @@ class ScopeApp(QMainWindow):
     # ------------------------------------------------------------- scan
 
     def _toggle_scan(self):
-        # AUTO SCAN runs the same tile scan-and-stitch animation as the
-        # simple UI; on an empty slide it acquires the selected scan
-        if self._scan_fx >= 0:
-            self._cancel_mock_scan()
+        # AUTO SCAN: multi-position mosaic tour — the stage glides across
+        # a grid of positions and "stitches" each tile
+        if getattr(self, "_mosaic", None):
+            self._mosaic = None
+            self._reset_scan_btns()
+            self._center()
+            self.render()
+            self.statusBar().showMessage("Mosaic scan cancelled")
             return
         self._acquire_slide()
-        self._scan_fx = 0.0
-        self._scan_pct = 0
+        W, H = self._world()
+        cols, rows = 3, 2
+        xs = [(i + 0.5) * W / cols for i in range(cols)]
+        ys = [(j + 0.5) * H / rows for j in range(rows)]
+        positions = []
+        for j, y in enumerate(ys):
+            row = [(x, y) for x in xs]
+            if j % 2 == 1:
+                row.reverse()          # snake: alternate direction
+            positions.extend(row)
+        self._mosaic = {"pos": positions, "i": 0, "phase": "move",
+                        "t": 0.0, "sx": self.state["stage_x"],
+                        "sy": self.state["stage_y"]}
         self.scan_btn.setText("STOP")
         self.scan_btn.setObjectName("stop")
         self.scan_btn.style().unpolish(self.scan_btn)
         self.scan_btn.style().polish(self.scan_btn)
-        QTimer.singleShot(50, self._scan_anim_tick)
+        QTimer.singleShot(60, self._mosaic_tick)
+
+    def _mosaic_tick(self):
+        m = getattr(self, "_mosaic", None)
+        if m is None:
+            return
+        positions = m["pos"]
+        n = len(positions)
+        i = m["i"]
+        if i >= n:
+            self._mosaic = None
+            self._reset_scan_btns()
+            self._center()
+            self.render()
+            self.statusBar().showMessage(
+                f"Mosaic scan complete — {n} positions stitched")
+            return
+        tx, ty = positions[i]
+        if m["phase"] == "move":
+            m["t"] += 1.0 / 12.0
+            t = min(m["t"], 1.0)
+            e = t * t * (3 - 2 * t)      # smoothstep
+            self.state["stage_x"] = m["sx"] + (tx - m["sx"]) * e
+            self.state["stage_y"] = m["sy"] + (ty - m["sy"]) * e
+            if t >= 1.0:
+                m["phase"] = "dwell"
+                m["t"] = 0.0
+        else:  # dwell — "acquiring" this tile
+            m["t"] += 1.0 / 6.0
+            if m["t"] >= 1.0:
+                m["i"] += 1
+                m["phase"] = "move"
+                m["t"] = 0.0
+                m["sx"], m["sy"] = tx, ty
+        self._sync_stage()
+        self.render()
+        self.statusBar().showMessage(
+            f"Mosaic scan — position {min(i + 1, n)}/{n}   "
+            f"({'moving' if m['phase'] == 'move' else 'acquiring'})")
+        self.view.update()
+        QTimer.singleShot(60, self._mosaic_tick)
 
     # ------------------------------------------------------------- capture
 
