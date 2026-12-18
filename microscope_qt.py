@@ -390,6 +390,7 @@ class Viewport(QGraphicsView):
         self.setScene(self._scene)
         self._item = QGraphicsPixmapItem()
         self._scene.addItem(self._item)
+        self.show_overlay = True   # False in capture viewer
         self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         self.setDragMode(QGraphicsView.NoDrag)
         self.setStyleSheet(f"background: {VIEW_BG}; border: none;")
@@ -460,6 +461,9 @@ class Viewport(QGraphicsView):
         app = self.app
         w, h = self.width(), self.height()
         st = app.state
+        if not self.show_overlay:
+            p.end()
+            return
         if app.scan_img is not None:
             ccx, ccy = w / 2, h / 2
             p.setPen(QPen(QColor("#1f5a4a"), 1))
@@ -525,7 +529,7 @@ class CaptureDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         bar = QHBoxLayout()
-        t = QLabel(f"{label}   ·   drag to pan · scroll to zoom")
+        t = QLabel("drag to pan · scroll to zoom")
         t.setFont(F_CAP)
         t.setStyleSheet(f"color: {DIM}; padding-left: 10px;")
         bar.addWidget(t)
@@ -535,6 +539,7 @@ class CaptureDialog(QDialog):
         bar.addWidget(close)
         lay.addLayout(bar)
         self.view = Viewport(self)
+        self.view.show_overlay = False
         lay.addWidget(self.view, 1)
         self.view.app = self   # reuse viewport for pan/zoom
         self._render()
@@ -753,6 +758,9 @@ class ScopeApp(QMainWindow):
         lay.addWidget(t)
         self.slide_list = QListWidget()
         self.slide_list.setFont(F_BODY)
+        self.slide_list.setMaximumHeight(190)
+        self.slide_list.setSizePolicy(QSizePolicy.Expanding,
+                                      QSizePolicy.Maximum)
         for label, _p in self.scan_files:
             self.slide_list.addItem(f"◈ {label}  ·  scan")
         self.slide_list.setCurrentRow(0)
@@ -1025,12 +1033,7 @@ class ScopeApp(QMainWindow):
         self.lamp_btn = QPushButton("LAMP: ON")
         self.lamp_btn.setCheckable(True)
         self.lamp_btn.setChecked(True)
-        self.lamp_btn.setStyleSheet(
-            f"QPushButton {{ background: {BTN}; color: {AMBER};"
-            f" border: none; border-radius: 7px; padding: 6px 12px;"
-            f" font-weight: 600; }}"
-            f"QPushButton:checked {{ color: {AMBER}; }}"
-            f"QPushButton:unchecked {{ color: {DIM}; }}")
+        self._style_lamp_btn()
         self.lamp_btn.clicked.connect(self._toggle_lamp)
         lampf.addWidget(self.lamp_btn)
         self.origin_btn = QPushButton("0,0 AT CENTER")
@@ -1126,7 +1129,9 @@ class ScopeApp(QMainWindow):
         lay.addWidget(t)
         self.hist = QLabel()
         self.hist.setFixedHeight(56)
+        self.hist.setScaledContents(True)
         self.hist.setStyleSheet(f"background: {FIELD}; border-radius: 6px;")
+        self.hist.installEventFilter(self)
         lay.addWidget(self.hist)
         self._draw_hist()
 
@@ -1264,20 +1269,11 @@ class ScopeApp(QMainWindow):
     def _toggle_origin(self):
         self.stage_origin = ("topleft" if self.stage_origin == "center"
                              else "center")
-        active = self.stage_origin == "topleft"
-        self.origin_btn.setText("0,0 AT TOP LEFT" if active
-                                else "0,0 AT CENTER")
-        self.origin_btn.setStyleSheet(
-            f"color: {ACCENT};" if active else "")
         self._sync_knobs()
         self.render()
 
     def _toggle_invert_y(self):
         self.invert_y = not self.invert_y
-        self.invert_y_btn.setText("Y AXIS: INVERTED" if self.invert_y
-                                  else "Y AXIS: NORMAL")
-        self.invert_y_btn.setStyleSheet(
-            f"color: {ACCENT};" if self.invert_y else "")
         self._sync_knobs()
         self.render()
 
@@ -1292,6 +1288,7 @@ class ScopeApp(QMainWindow):
         self._sync_stage_pair(self.ctl_x, self.ctl_y)
         self._sync_stage_pair(self.sz_x, self.sz_y)
         self._sync_zoom_labels()
+        self._sync_axis_btns()
 
     def _sync_stage_pair(self, cx, cy):
         st = self.state
@@ -1316,17 +1313,28 @@ class ScopeApp(QMainWindow):
         self._sync_stage_pair(self.ctl_x, self.ctl_y)
         self._sync_stage_pair(self.sz_x, self.sz_y)
         self._sync_zoom_labels()
+        self._sync_axis_btns()
 
     def _sync_zoom_labels(self):
         self.sz_zlbl.setText(f"{self.zoom:.2f}x")
+
+    def _sync_axis_btns(self):
+        """Keep all origin / Y-axis toggle buttons in sync (both panels)."""
         active = self.stage_origin == "topleft"
+        inv = self.invert_y
+        on = f"color: {ACCENT}; font-weight: 700;"
+        off = ""
+        self.origin_btn.setText("0,0 AT TOP LEFT" if active
+                                else "0,0 AT CENTER")
+        self.origin_btn.setStyleSheet(on if active else off)
+        self.invert_y_btn.setText("Y AXIS: INVERTED" if inv
+                                  else "Y AXIS: NORMAL")
+        self.invert_y_btn.setStyleSheet(on if inv else off)
         self.sz_origin_btn.setText("0,0 TOP LEFT" if active
                                    else "0,0 CENTER")
-        self.sz_origin_btn.setStyleSheet(
-            f"color: {ACCENT};" if active else "")
-        self.sz_iy_btn.setText("Y INVERTED" if self.invert_y else "Y AXIS")
-        self.sz_iy_btn.setStyleSheet(
-            f"color: {ACCENT};" if self.invert_y else "")
+        self.sz_origin_btn.setStyleSheet(on if active else off)
+        self.sz_iy_btn.setText("Y INVERTED" if inv else "Y AXIS")
+        self.sz_iy_btn.setStyleSheet(on if inv else off)
 
     def _zoom_by(self, f):
         self.zoom = M.clamp(self.zoom * f, 0.4, 10.0)
@@ -1389,6 +1397,11 @@ class ScopeApp(QMainWindow):
         self.mocks.add("WB TEMP")
         self.render()
 
+    def eventFilter(self, obj, ev):
+        if obj is self.hist and ev.type() == ev.Type.Resize:
+            self._draw_hist()
+        return super().eventFilter(obj, ev)
+
     def _draw_hist(self):
         pm = QPixmap(max(self.hist.width(), 60), self.hist.height())
         pm.fill(QColor(FIELD))
@@ -1409,15 +1422,12 @@ class ScopeApp(QMainWindow):
         pro = mode == "pro"
         self.btn_simple.setChecked(not pro)
         self.btn_pro.setChecked(pro)
-        self.dock_spec.setWindowTitle("Specimen" if not pro else "Specimen")
         self.left_extra.setVisible(pro)
         self.simple_zoom.setVisible(not pro)
         self.simple_bar_w.setVisible(not pro)
         self.console_w.setVisible(pro)
         self.dock_cap.setVisible(pro)
         self.dock_tools.setVisible(pro)
-        self.btn_simple.setText("Simple")
-        self.btn_pro.setText("Pro")
         self.render()
 
     def _open_simple_captures(self):
@@ -1463,11 +1473,24 @@ class ScopeApp(QMainWindow):
             f"Scanning slide… {self._scan_pct}%   (mock scan)")
         QTimer.singleShot(50, self._scan_anim_tick)
 
+    def _style_lamp_btn(self):
+        on = self.state["lamp"]
+        bg = "#3d2f16" if on else BTN
+        fg = AMBER if on else DIM
+        edge = "#6b5322" if on else "transparent"
+        self.lamp_btn.setStyleSheet(
+            f"QPushButton {{ background: {bg}; color: {fg};"
+            f" border: 1px solid {edge}; border-radius: 7px;"
+            f" padding: 6px 12px; font-weight: 600; }}"
+            f"QPushButton:hover {{ background: {ACCENT_HOVER};"
+            f" color: white; }}")
+
     def _toggle_lamp(self):
         self.state["lamp"] = not self.state["lamp"]
         self.lamp_btn.setChecked(self.state["lamp"])
         self.lamp_btn.setText("LAMP: ON" if self.state["lamp"]
                               else "LAMP: OFF")
+        self._style_lamp_btn()
         self.render()
 
     def _center(self):
