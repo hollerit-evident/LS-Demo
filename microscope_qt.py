@@ -1311,6 +1311,8 @@ class ScopeApp(QMainWindow):
         el.addWidget(t)
         modef = QGridLayout()
         modef.setSpacing(2)
+        for _c in range(4):
+            modef.setColumnStretch(_c, 1)
         self.mode_btns = {}
         mg = QButtonGroup(self.left_extra)
         mg.setExclusive(True)
@@ -1336,6 +1338,8 @@ class ScopeApp(QMainWindow):
         el.addWidget(t)
         adv = QGridLayout()
         adv.setSpacing(2)
+        for _c in range(3):
+            adv.setColumnStretch(_c, 1)
         for i, name in enumerate(("Z-STACK", "AUTOFOCUS", "PEAKING",
                                   "KÖHLER", "LAMP DIMMER", "TIME-LAPSE",
                                   "BATCH CAP.", "EXT. SYNC")):
@@ -1345,7 +1349,7 @@ class ScopeApp(QMainWindow):
             b.setCheckable(True)
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
-            adv.addWidget(b, i // 4, i % 4)
+            adv.addWidget(b, i // 3, i % 3)
             self._mock_btns[name] = b
         el.addLayout(adv)
 
@@ -1355,6 +1359,8 @@ class ScopeApp(QMainWindow):
         el.addWidget(t)
         ext = QGridLayout()
         ext.setSpacing(2)
+        for _c in range(3):
+            ext.setColumnStretch(_c, 1)
         for i, name in enumerate(("DARKFIELD", "FLUORESCENCE", "PHASE RING",
                                   "SPECIMEN ROT", "AUTO EXP", "EDGE ENH",
                                   "DECONV", "STITCH", "GRID", "SCALIBAR",
@@ -1367,7 +1373,7 @@ class ScopeApp(QMainWindow):
             b.setCheckable(True)
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
-            ext.addWidget(b, i // 4, i % 4)
+            ext.addWidget(b, i // 3, i % 3)
             self._mock_btns[name] = b
         el.addLayout(ext)
 
@@ -1377,6 +1383,8 @@ class ScopeApp(QMainWindow):
         el.addWidget(t)
         ai = QGridLayout()
         ai.setSpacing(2)
+        for _c in range(3):
+            ai.setColumnStretch(_c, 1)
         for i, name in enumerate((
                 "CLOUD SAVE", "AI INFERENCE", "FIND SPECIMEN",
                 "BLEND+STITCH", "SPOT AOI", "CELL ANALYSIS",
@@ -1389,7 +1397,7 @@ class ScopeApp(QMainWindow):
             b.setCheckable(True)
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
-            ai.addWidget(b, i // 4, i % 4)
+            ai.addWidget(b, i // 3, i % 3)
             self._mock_btns[name] = b
         el.addLayout(ai)
 
