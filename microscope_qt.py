@@ -1613,60 +1613,19 @@ class ScopeApp(QMainWindow):
     # ------------------------------------------------------------- scan
 
     def _toggle_scan(self):
-        # empty slide: use the mock scan animation, which acquires the
-        # selected slide on completion
-        if self.scan_img is None:
-            if self._scan_fx >= 0:
-                self._cancel_mock_scan()
-            else:
-                self._acquire_slide()
-                self._scan_fx = 0.0
-                self._scan_pct = 0
-                self.scan_btn.setText("STOP")
-                self.scan_btn.setObjectName("stop")
-                self.scan_btn.style().unpolish(self.scan_btn)
-                self.scan_btn.style().polish(self.scan_btn)
-                QTimer.singleShot(50, self._scan_anim_tick)
+        # AUTO SCAN runs the same tile scan-and-stitch animation as the
+        # simple UI; on an empty slide it acquires the selected scan
+        if self._scan_fx >= 0:
+            self._cancel_mock_scan()
             return
-        self.scanning = not self.scanning
-        if self.scanning:
-            self.scan_btn.setText("STOP")
-            self.scan_btn.setObjectName("stop")
-            self.scan_btn.style().unpolish(self.scan_btn)
-            self.scan_btn.style().polish(self.scan_btn)
-            self.scan_step_i = 0
-            QTimer.singleShot(60, self._scan_tick)
-        else:
-            self.scan_btn.setText("AUTO SCAN")
-            self.scan_btn.setObjectName("quiet")
-            self.scan_btn.style().unpolish(self.scan_btn)
-            self.scan_btn.style().polish(self.scan_btn)
-
-    def _scan_tick(self):
-        if not self.scanning:
-            return
-        mag = self.state["mag"]
-        W, H = self._world()
-        fov_w = M.SCAN_FOV[mag] * W if self.mode == "scan" else 0
-        row_h = fov_w * 1.4 * 0.85
-        step = fov_w * 0.85
-        cols = max(1, int(W / step))
-        rows = max(1, int(H / row_h))
-        i = self.scan_step_i
-        col, row = i % cols, i // cols
-        x = min((col + 0.5) * step, W)
-        y = min((row + 0.5) * row_h, H)
-        if row % 2 == 1:
-            x = W - x
-        self.state["stage_x"] = x
-        self.state["stage_y"] = y
-        self._sync_stage()
-        self.render()
-        self.scan_step_i += 1
-        if self.scan_step_i >= cols * rows:
-            self._toggle_scan()
-        else:
-            QTimer.singleShot(60, self._scan_tick)
+        self._acquire_slide()
+        self._scan_fx = 0.0
+        self._scan_pct = 0
+        self.scan_btn.setText("STOP")
+        self.scan_btn.setObjectName("stop")
+        self.scan_btn.style().unpolish(self.scan_btn)
+        self.scan_btn.style().polish(self.scan_btn)
+        QTimer.singleShot(50, self._scan_anim_tick)
 
     # ------------------------------------------------------------- capture
 
