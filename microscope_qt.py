@@ -583,16 +583,31 @@ class Viewport(QGraphicsView):
                        QColor(ACCENT))
             p.setPen(QPen(QColor(ACCENT), 2))
             p.drawLine(int(hx), int(hy), int(hx), int(hy + th))
-        # mosaic tour overlay
+        # mosaic tour overlay: spinner + progress + status
         m = getattr(self.app, "_mosaic", None)
         if m:
             n = len(m["pos"])
             i = min(m["i"], n - 1)
-            p.setPen(QColor(ACCENT))
+            pal_c = QColor(ACCENT)
+            # spinner arc
+            ang = (m.get("tick", 0) * 30) % 360
+            p.setPen(QPen(pal_c, 3, Qt.SolidLine,
+                          Qt.PenCapStyle.RoundCap))
+            p.drawArc(QRectF(14, 12, 18, 18), ang * 16, 240 * 16)
+            # status text
+            p.setPen(pal_c)
             p.setFont(F_MED)
-            p.drawText(14, 26, f"MOSAIC {i + 1}/{n}")
+            phase = "ACQUIRING" if m["phase"] == "dwell" else "MOVING"
+            p.drawText(40, 27, f"MOSAIC {i + 1}/{n} · {phase}")
+            # progress bar
+            bx, by, bw = 14, h - 26, 140
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#22303f"))
+            p.drawRoundedRect(bx, by, bw, 6, 3, 3)
+            p.setBrush(pal_c)
+            p.drawRoundedRect(bx, by, int(bw * (i + 1) / n), 6, 3, 3)
             if m["phase"] == "dwell":
-                p.setPen(QPen(QColor(ACCENT), 3))
+                p.setPen(QPen(pal_c, 3))
                 p.drawRect(QRectF(10, 10, w - 20, h - 20))
         p.end()
 
@@ -1929,7 +1944,6 @@ class ScopeApp(QMainWindow):
             self.statusBar().showMessage("Mosaic scan cancelled")
             return
         self._acquire_slide()
-        self._scan_fx = 0.0          # mask image until tiles acquire
         positions = self._mosaic_positions()
         self._mosaic = {"pos": positions, "i": 0, "phase": "move",
                         "t": 0.0, "sx": self.state["stage_x"],
@@ -2001,10 +2015,7 @@ class ScopeApp(QMainWindow):
                 m["phase"] = "move"
                 m["t"] = 0.0
                 m["sx"], m["sy"] = tx, ty
-        # reveal image progressively: each dwell uncovers its share of
-        # the scan-and-stitch tile mask
-        frac = m["t"] if m["phase"] == "dwell" else 0.0
-        self._scan_fx = (i + frac) / n
+        m["tick"] = m.get("tick", 0) + 1
         self._sync_stage()
         self.render()
         self.statusBar().showMessage(
