@@ -583,54 +583,8 @@ class Viewport(QGraphicsView):
                        QColor(ACCENT))
             p.setPen(QPen(QColor(ACCENT), 2))
             p.drawLine(int(hx), int(hy), int(hx), int(hy + th))
-        # mosaic tour: mask un-acquired slide regions (world-space cells)
-        m = getattr(self.app, "_mosaic", None)
-        if m is not None and self.app.scan_img is not None:
-            img = self.app.scan_img
-            Wd, Hd = img.size
-            st = self.app.state
-            frac = M.SCAN_FOV.get(st["mag"], 0.5) / self.app.zoom
-            fov_w = frac * Wd
-            fov_h = fov_w * h / w if w > 0 else fov_w
-            if st["mag"] == 4 and self.app.zoom <= 1.0:
-                fov_w = max(Wd, Hd * w / h)
-                fov_h = fov_w * h / w
-            if fov_w < Wd:
-                cx = M.clamp(st["stage_x"], fov_w / 2, Wd - fov_w / 2)
-            else:
-                cx = Wd / 2
-            if fov_h < Hd:
-                cy = M.clamp(st["stage_y"], fov_h / 2, Hd - fov_h / 2)
-            else:
-                cy = Hd / 2
-            wx0, wy0 = cx - fov_w / 2, cy - fov_h / 2
-            acq = m.get("acquired", set())
-            cur = m["i"] if m["phase"] == "dwell" else -1
-            cols, rows = 3, 2
-            for j in range(rows):
-                for c in range(cols):
-                    idx = j * cols + (c if j % 2 == 0 else cols - 1 - c)
-                    wx_a = c * Wd / cols
-                    wx_b = (c + 1) * Wd / cols
-                    wy_a = j * Hd / rows
-                    wy_b = (j + 1) * Hd / rows
-                    # world -> screen
-                    px0 = (wx_a - (cx - fov_w / 2)) / fov_w * w
-                    px1 = (wx_b - (cx - fov_w / 2)) / fov_w * w
-                    py0 = (wy_a - (cy - fov_h / 2)) / fov_h * h
-                    py1 = (wy_b - (cy - fov_h / 2)) / fov_h * h
-                    if idx in acq:
-                        continue
-                    if idx == cur:
-                        frac_r = m["t"]
-                        p.fillRect(QRectF(px0, py0,
-                                           (px1 - px0) * frac_r,
-                                           py1 - py0),
-                                   QColor(VIEW_BG))
-                    else:
-                        p.fillRect(QRectF(px0, py0, px1 - px0, py1 - py0),
-                                   QColor(VIEW_BG))
         # mosaic tour overlay: spinner + progress + status
+        m = getattr(self.app, "_mosaic", None)
         if m is not None:
             n = len(m["pos"])
             i = min(m["i"], n - 1)
@@ -1993,7 +1947,8 @@ class ScopeApp(QMainWindow):
         positions = self._mosaic_positions()
         self._mosaic = {"pos": positions, "i": 0, "phase": "move",
                         "t": 0.0, "sx": self.state["stage_x"],
-                        "sy": self.state["stage_y"], "acquired": set()}
+                        "sy": self.state["stage_y"]}
+        self._scan_fx = 0.0
         self.scan_btn.setText("■  STOP")
         self.scan_btn.setObjectName("stop")
         self.scan_btn.style().unpolish(self.scan_btn)
@@ -2046,7 +2001,7 @@ class ScopeApp(QMainWindow):
             return
         tx, ty = positions[i]
         if m["phase"] == "move":
-            m["t"] += 1.0 / 12.0
+            m["t"] += 1.0 / 8.0
             t = min(m["t"], 1.0)
             e = t * t * (3 - 2 * t)      # smoothstep
             self.state["stage_x"] = m["sx"] + (tx - m["sx"]) * e
@@ -2055,13 +2010,15 @@ class ScopeApp(QMainWindow):
                 m["phase"] = "dwell"
                 m["t"] = 0.0
         else:  # dwell — "acquiring" this tile
-            m["t"] += 1.0 / 6.0
+            m["t"] += 1.0 / 4.0
             if m["t"] >= 1.0:
-                m["acquired"].add(i)
                 m["i"] += 1
                 m["phase"] = "move"
                 m["t"] = 0.0
                 m["sx"], m["sy"] = tx, ty
+        # drive the tile scan-and-stitch reveal across the tour
+        self._scan_fx = min((i + (1.0 if m["phase"] == "dwell"
+                                  else m["t"])) / n, 0.999)
         m["tick"] = m.get("tick", 0) + 1
         self._sync_stage()
         self.render()
