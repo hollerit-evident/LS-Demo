@@ -27,18 +27,18 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
 
 # palettes — chrome themes; the viewport/minimap stay dark (viewfinder)
 DARK = dict(BG="#0d1117", PANEL="#141a22", ELEV="#1b232e", EDGE="#2a3442",
-            FG="#e8eef4", DIM="#8b98a8", FAINT="#5a6675", ACCENT="#3fd9c8",
-            ACCENT_DIM="#0f4a44", ACCENT_HOVER="#62e6d6", AMBER="#e8b45a",
+            FG="#e8eef4", DIM="#8b98a8", FAINT="#5a6675", ACCENT="#2f80ed",
+            ACCENT_DIM="#173a5e", ACCENT_HOVER="#5aa0f0", AMBER="#e8b45a",
             RED="#ff453a", HDR="#0a0e13", BTN="#1e2632", BTN2="#1a212c",
-            BTN3="#161d27", FIELD="#0e1319", ON_ACCENT="#03211d",
-            VIEW_BG="#05070a", AIBG="#16302c", AIFG="#8fe6d8",
+            BTN3="#161d27", FIELD="#0e1319", ON_ACCENT="#ffffff",
+            VIEW_BG="#05070a", AIBG="#1d3050", AIFG="#8fb8e8",
             LAMPON="#3d2f16", LAMPEDGE="#6b5322")
 LIGHT = dict(BG="#f2f4f6", PANEL="#ffffff", ELEV="#e6e9ec", EDGE="#cfd4d9",
-             FG="#1c2530", DIM="#5d6a78", FAINT="#9aa5b1", ACCENT="#0d9488",
-             ACCENT_DIM="#b9ebe4", ACCENT_HOVER="#0f766e", AMBER="#9a5b00",
+             FG="#1c2530", DIM="#5d6a78", FAINT="#9aa5b1", ACCENT="#0057b8",
+             ACCENT_DIM="#d6e6f8", ACCENT_HOVER="#2f7de0", AMBER="#9a5b00",
              RED="#d70015", HDR="#e4e7ea", BTN="#e2e5e9", BTN2="#d8dce1",
              BTN3="#eef0f3", FIELD="#ffffff", ON_ACCENT="#ffffff",
-             VIEW_BG="#05070a", AIBG="#e0f5f2", AIFG="#0f6f66",
+             VIEW_BG="#05070a", AIBG="#e8f0fb", AIFG="#14478f",
              LAMPON="#f5e6c8", LAMPEDGE="#d9b36a")
 PALETTES = {"dark": DARK, "light": LIGHT}
 
@@ -92,6 +92,9 @@ QPushButton#aibtn:hover {{ background: {p['ACCENT_HOVER']}; color: #04201c;
     border-color: {p['ACCENT']}; }}
 QPushButton#aibtn:checked {{ background: {p['ACCENT']};
     color: {p['ON_ACCENT']}; border-color: {p['ACCENT']}; }}
+QPushButton#circ {{ border-radius: 18px; min-width: 36px; max-width: 36px;
+    min-height: 36px; max-height: 36px; padding: 0; font-weight: 700;
+    font-size: 9pt; }}
 QToolButton {{ background: {p['BTN2']}; color: {p['FG']}; border: none;
     border-radius: 6px; font-weight: 700; }}
 QToolButton:hover {{ background: {p['ACCENT_HOVER']}; }}
@@ -518,10 +521,10 @@ class Viewport(QGraphicsView):
             return
         if app.scan_img is not None:
             ccx, ccy = w / 2, h / 2
-            p.setPen(QPen(QColor("#1a5a52"), 1))
+            p.setPen(QPen(QColor("#1a4a7a"), 1))
             p.drawLine(0, int(ccy), w, int(ccy))
             p.drawLine(int(ccx), 0, int(ccx), h)
-            p.setPen(QPen(QColor("#1a5a52"), 1.4))
+            p.setPen(QPen(QColor("#1a4a7a"), 1.4))
             p.drawEllipse(QRectF(ccx - 18, ccy - 18, 36, 36))
             # scale bar
             Wd, _Hd = app.scan_img.size
@@ -535,13 +538,13 @@ class Viewport(QGraphicsView):
                           M.SCALE_STEPS[-1])
             bw = length * world_px_per_um * scale
             bx, by = w - bw - 18, h - 26
-            p.setPen(QPen(QColor("#d8f5ef"), 2))
+            p.setPen(QPen(QColor("#d8e6f5"), 2))
             p.drawLine(int(bx), int(by), int(bx + bw), int(by))
             p.drawLine(int(bx), int(by - 4), int(bx), int(by + 4))
             p.drawLine(int(bx + bw), int(by - 4), int(bx + bw),
                        int(by + 4))
             p.setFont(F_SMALL)
-            p.setPen(QColor("#6fd8c8"))
+            p.setPen(QColor("#6f9fd8"))
             p.drawText(int(bx + bw / 2 - 12), int(by - 10),
                        f"{length} µm")
             if st["mag"] == 100:
@@ -1187,17 +1190,34 @@ class ScopeApp(QMainWindow):
             self.obj_btns[m] = b
         tur.addLayout(br)
         ar = QHBoxLayout()
-        self.scan_btn = QPushButton("AUTO SCAN")
+        self.scan_btn = QPushButton("▶  AUTO SCAN")
         self.scan_btn.setObjectName("quiet")
         self.scan_btn.setFont(F_SMALL)
         self.scan_btn.clicked.connect(self._toggle_scan)
         ar.addWidget(self.scan_btn)
-        cap = QPushButton("CAPTURE")
+        cap = QPushButton("◎  CAPTURE")
         cap.setObjectName("accentdim")
         cap.setFont(F_SMALL)
         cap.clicked.connect(self._capture)
         ar.addWidget(cap)
         tur.addLayout(ar)
+        # circular stage-position buttons S1-S6 (mosaic grid)
+        pr = QHBoxLayout()
+        pr.setSpacing(4)
+        pl = QLabel("POS")
+        pl.setFont(F_SMALL)
+        pl.setObjectName("seclbl")
+        pr.addWidget(pl)
+        self.pos_btns = []
+        for i in range(6):
+            b = QPushButton(f"S{i + 1}")
+            b.setObjectName("circ")
+            b.setToolTip(f"Stage position S{i + 1}")
+            b.clicked.connect(lambda _=False, ii=i: self._goto_position(ii))
+            pr.addWidget(b)
+            self.pos_btns.append(b)
+        pr.addStretch(1)
+        tur.addLayout(pr)
         cl.addLayout(tur)
 
         # sliders
@@ -1218,7 +1238,7 @@ class ScopeApp(QMainWindow):
         # lamp / toggles / logo column
         lampf = QVBoxLayout()
         lampf.setSpacing(4)
-        self.lamp_btn = QPushButton("LAMP: ON")
+        self.lamp_btn = QPushButton("◐  LAMP: ON")
         self.lamp_btn.setCheckable(True)
         self.lamp_btn.setChecked(True)
         self._style_lamp_btn()
@@ -1248,21 +1268,21 @@ class ScopeApp(QMainWindow):
         sbl = QHBoxLayout(self.simple_bar_w)
         sbl.setContentsMargins(10, 8, 10, 8)
         sbl.setSpacing(10)
-        self.btn_scan_simple = QPushButton("Start Scan")
+        self.btn_scan_simple = QPushButton("▶  Start Scan")
         self.btn_scan_simple.setObjectName("primary")
         self.btn_scan_simple.setFixedHeight(40)
         self.btn_scan_simple.clicked.connect(self._simple_scan)
         sbl.addWidget(self.btn_scan_simple, 1)
-        b = QPushButton("Capture Image")
+        b = QPushButton("◎  Capture Image")
         b.setFixedHeight(40)
         b.clicked.connect(self._capture)
         sbl.addWidget(b, 1)
-        b = QPushButton("Open Captures")
+        b = QPushButton("▦  Open Captures")
         b.setObjectName("quiet")
         b.setFixedHeight(40)
         b.clicked.connect(self._open_simple_captures)
         sbl.addWidget(b, 1)
-        b = QPushButton("Pro Mode")
+        b = QPushButton("⚙  Pro Mode")
         b.setObjectName("accentdim")
         b.setFixedHeight(40)
         b.clicked.connect(lambda: self._set_ui("pro"))
@@ -1654,11 +1674,11 @@ class ScopeApp(QMainWindow):
     # -------------------------------------------------- scan animation
 
     def _reset_scan_btns(self):
-        self.btn_scan_simple.setText("Start Scan")
+        self.btn_scan_simple.setText("▶  Start Scan")
         self.btn_scan_simple.setObjectName("primary")
         self.btn_scan_simple.style().unpolish(self.btn_scan_simple)
         self.btn_scan_simple.style().polish(self.btn_scan_simple)
-        self.scan_btn.setText("AUTO SCAN")
+        self.scan_btn.setText("▶  AUTO SCAN")
         self.scan_btn.setObjectName("quiet")
         self.scan_btn.style().unpolish(self.scan_btn)
         self.scan_btn.style().polish(self.scan_btn)
@@ -1676,7 +1696,7 @@ class ScopeApp(QMainWindow):
         self._acquire_slide()
         self._scan_fx = 0.0
         self._scan_pct = 0
-        self.btn_scan_simple.setText("Stop Scan")
+        self.btn_scan_simple.setText("■  Stop Scan")
         self.btn_scan_simple.setObjectName("stop")
         self.btn_scan_simple.style().unpolish(self.btn_scan_simple)
         self.btn_scan_simple.style().polish(self.btn_scan_simple)
@@ -1741,8 +1761,8 @@ class ScopeApp(QMainWindow):
     def _toggle_lamp(self):
         self.state["lamp"] = not self.state["lamp"]
         self.lamp_btn.setChecked(self.state["lamp"])
-        self.lamp_btn.setText("LAMP: ON" if self.state["lamp"]
-                              else "LAMP: OFF")
+        self.lamp_btn.setText(("◐  LAMP: ON") if self.state["lamp"]
+                              else ("◑  LAMP: OFF"))
         self._style_lamp_btn()
         self.render()
 
@@ -1768,6 +1788,18 @@ class ScopeApp(QMainWindow):
             return
         self._acquire_slide()
         self._scan_fx = 0.0          # mask image until tiles acquire
+        positions = self._mosaic_positions()
+        self._mosaic = {"pos": positions, "i": 0, "phase": "move",
+                        "t": 0.0, "sx": self.state["stage_x"],
+                        "sy": self.state["stage_y"]}
+        self.scan_btn.setText("■  STOP")
+        self.scan_btn.setObjectName("stop")
+        self.scan_btn.style().unpolish(self.scan_btn)
+        self.scan_btn.style().polish(self.scan_btn)
+        QTimer.singleShot(60, self._mosaic_tick)
+
+    def _mosaic_positions(self):
+        """3x2 snake-ordered stage positions covering the slide."""
         W, H = self._world()
         cols, rows = 3, 2
         xs = [(i + 0.5) * W / cols for i in range(cols)]
@@ -1776,16 +1808,23 @@ class ScopeApp(QMainWindow):
         for j, y in enumerate(ys):
             row = [(x, y) for x in xs]
             if j % 2 == 1:
-                row.reverse()          # snake: alternate direction
+                row.reverse()
             positions.extend(row)
-        self._mosaic = {"pos": positions, "i": 0, "phase": "move",
-                        "t": 0.0, "sx": self.state["stage_x"],
-                        "sy": self.state["stage_y"]}
-        self.scan_btn.setText("STOP")
-        self.scan_btn.setObjectName("stop")
-        self.scan_btn.style().unpolish(self.scan_btn)
-        self.scan_btn.style().polish(self.scan_btn)
-        QTimer.singleShot(60, self._mosaic_tick)
+        return positions
+
+    def _goto_position(self, i):
+        """Circular S1-S6 buttons: jump the stage to mosaic position i."""
+        pos = self._mosaic_positions()
+        if not (0 <= i < len(pos)):
+            return
+        self._acquire_slide()
+        self._scan_fx = -1
+        self._mosaic = None
+        self.state["stage_x"], self.state["stage_y"] = pos[i]
+        self._sync_stage()
+        self.render()
+        self.statusBar().showMessage(
+            f"Stage moved to position S{i + 1}")
 
     def _mosaic_tick(self):
         m = getattr(self, "_mosaic", None)
