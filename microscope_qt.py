@@ -599,6 +599,104 @@ class Viewport(QGraphicsView):
 
 # ---------------------------------------------------------------- panels
 
+class PositionWheel(QWidget):
+    """Rotary S1-S6 selector: one circle divided into 6 sectors."""
+
+    N = 6
+
+    def __init__(self, app, parent=None):
+        super().__init__(parent)
+        self.app = app
+        self._hov = -1
+        self.setFixedSize(104, 104)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Stage positions S1-S6")
+
+    def _sector_at(self, pos):
+        cx = cy = self.width() / 2
+        dx, dy = pos.x() - cx, pos.y() - cy
+        if dx * dx + dy * dy > (self.width() / 2 - 4) ** 2:
+            return -1
+        import math
+        deg = math.degrees(math.atan2(dy, dx))      # 0=E, screen-y down
+        return int(((deg + 90 + 30) % 360) // 60) % self.N
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        cx = cy = min(w, h) / 2
+        R = cx - 4
+        pal = self.app._palette
+        # outer ring + sectors
+        for i in range(self.N):
+            a0 = -90 + i * 360 / self.N
+            a1 = a0 + 360 / self.N
+            path = self._sector_path(cx, cy, R, a0, a1)
+            fill = pal["ACCENT_DIM"] if i == self._hov else \
+                (pal["ELEV"] if i % 2 == 0 else pal["BTN2"])
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(fill))
+            p.drawPath(path)
+        # separators + rim
+        p.setPen(QPen(QColor(pal["EDGE"]), 1.5))
+        for i in range(self.N):
+            a = (-90 + i * 60) * 3.14159265 / 180
+            p.drawLine(int(cx), int(cy),
+                       int(cx + R * 0.92 * __import__("math").cos(a)),
+                       int(cy + R * 0.92 * __import__("math").sin(a)))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(int(cx - R), int(cy - R), int(2 * R), int(2 * R))
+        # center hub
+        hub = R * 0.42
+        p.setPen(QPen(QColor(pal["EDGE"]), 1))
+        p.setBrush(QColor(pal["HDR"]))
+        p.drawEllipse(int(cx - hub), int(cy - hub), int(2 * hub), int(2 * hub))
+        p.setPen(QColor(pal["DIM"]))
+        f = QFont("Segoe UI", 8, QFont.Bold)
+        p.setFont(f)
+        p.drawText(QRectF(cx - hub, cy - hub, 2 * hub, 2 * hub),
+                   Qt.AlignCenter, "POS")
+        # sector labels
+        p.setFont(QFont("Segoe UI", 9, QFont.Bold))
+        for i in range(self.N):
+            a = (-90 + i * 60 + 30) * 3.14159265 / 180
+            lr = R * 0.68
+            lx, ly = cx + lr * __import__("math").cos(a), \
+                cy + lr * __import__("math").sin(a)
+            p.setPen(QColor(pal["ACCENT"] if i == self._hov
+                            else pal["FG"]))
+            p.drawText(int(lx - 12), int(ly - 7), 24, 14,
+                       Qt.AlignCenter, f"S{i + 1}")
+        p.end()
+
+    @staticmethod
+    def _sector_path(cx, cy, R, a0, a1):
+        from PySide6.QtGui import QPainterPath
+        import math
+        path = QPainterPath()
+        path.moveTo(cx, cy)
+        path.arcTo(cx - R, cy - R, 2 * R, 2 * R,
+                   -a0, -(a1 - a0))
+        path.closeSubpath()
+        return path
+
+    def mousePressEvent(self, e):
+        s = self._sector_at(e.position())
+        if s >= 0:
+            self.app._goto_position(s)
+
+    def mouseMoveEvent(self, e):
+        s = self._sector_at(e.position())
+        if s != self._hov:
+            self._hov = s
+            self.update()
+
+    def leaveEvent(self, e):
+        self._hov = -1
+        self.update()
+
+
 class CaptureViewer(QWidget):
     """Zoomable/pannable capture viewer — lives in a dock widget."""
 
@@ -1201,21 +1299,15 @@ class ScopeApp(QMainWindow):
         cap.clicked.connect(self._capture)
         ar.addWidget(cap)
         tur.addLayout(ar)
-        # circular stage-position buttons S1-S6 (mosaic grid)
+        # rotary S1-S6 stage-position selector (mosaic grid)
         pr = QHBoxLayout()
-        pr.setSpacing(4)
-        pl = QLabel("POS")
+        pr.setSpacing(8)
+        pl = QLabel("POSITIONS")
         pl.setFont(F_SMALL)
         pl.setObjectName("seclbl")
         pr.addWidget(pl)
-        self.pos_btns = []
-        for i in range(6):
-            b = QPushButton(f"S{i + 1}")
-            b.setObjectName("circ")
-            b.setToolTip(f"Stage position S{i + 1}")
-            b.clicked.connect(lambda _=False, ii=i: self._goto_position(ii))
-            pr.addWidget(b)
-            self.pos_btns.append(b)
+        self.pos_wheel = PositionWheel(self)
+        pr.addWidget(self.pos_wheel)
         pr.addStretch(1)
         tur.addLayout(pr)
         cl.addLayout(tur)
