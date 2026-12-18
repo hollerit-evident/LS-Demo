@@ -1,0 +1,1598 @@
+"""LS-Demo Virtual Microscope — PySide6 edition.
+
+Real dockable panels (QDockWidget), scrollable sections, dark Apple-style
+theme. Scan slides from image-of-the-year render through a PIL pipeline
+into a QGraphicsView viewport.
+"""
+
+import os
+import random
+import sys
+
+import microscope as M          # shared constants/helpers (tk-free parts)
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageDraw
+from PIL.ImageQt import ImageQt
+
+from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, Signal
+from PySide6.QtGui import (QImage, QPixmap, QPainter, QColor, QPen, QFont,
+                           QMouseEvent)
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
+                               QVBoxLayout, QHBoxLayout, QGridLayout,
+                               QLabel, QPushButton, QToolButton, QSlider,
+                               QLineEdit, QListWidget, QListWidgetItem,
+                               QDockWidget, QScrollArea, QStatusBar,
+                               QGraphicsView, QGraphicsScene,
+                               QGraphicsPixmapItem, QDialog, QFrame,
+                               QSizePolicy, QButtonGroup)
+
+# palette (matches the tk version)
+BG = "#10141b"
+PANEL = "#171c26"
+ELEV = "#1f2632"
+EDGE = "#2b3442"
+FG = "#edf1f7"
+DIM = "#98a2b3"
+FAINT = "#5f6a7d"
+ACCENT = "#3d8bff"
+ACCENT_DIM = "#1d3d66"
+ACCENT_HOVER = "#2a63b8"
+AMBER = "#e8b45a"
+RED = "#ff453a"
+HDR = "#0c0f15"
+BTN = "#242c3b"
+BTN2 = "#1f2735"
+BTN3 = "#1b2331"
+FIELD = "#12151b"
+ON_ACCENT = "#04121f"
+VIEW_BG = "#05070a"
+
+SS = f"""
+QMainWindow, QWidget {{ background: {BG}; color: {FG};
+    font-family: "Segoe UI"; font-size: 10pt; }}
+QLabel {{ background: transparent; }}
+QPushButton {{ background: {BTN}; color: {FG}; border: none;
+    border-radius: 7px; padding: 6px 12px; font-weight: 600; }}
+QPushButton:hover {{ background: {ACCENT_HOVER}; }}
+QPushButton:pressed {{ background: {ACCENT}; color: {ON_ACCENT}; }}
+QPushButton:checked {{ background: {ACCENT_DIM}; color: #eaf2fb; }}
+QPushButton:disabled {{ color: {FAINT}; background: {BTN3}; }}
+QPushButton#primary {{ background: {ACCENT}; color: {ON_ACCENT}; }}
+QPushButton#primary:hover {{ background: {ACCENT_HOVER}; }}
+QPushButton#stop {{ background: {RED}; color: #fff; }}
+QPushButton#accentdim {{ background: {ACCENT_DIM}; color: #eaf2fb; }}
+QPushButton#quiet {{ background: {BTN2}; color: {DIM}; }}
+QPushButton#faint {{ background: {BTN3}; color: #6a7488; }}
+QToolButton {{ background: {BTN2}; color: {FG}; border: none;
+    border-radius: 6px; font-weight: 700; }}
+QToolButton:hover {{ background: {ACCENT_HOVER}; }}
+QToolButton:disabled {{ color: {FAINT}; }}
+QSlider::groove:horizontal {{ background: {ELEV}; height: 6px;
+    border-radius: 3px; }}
+QSlider::handle:horizontal {{ background: {FG}; width: 14px;
+    margin: -5px 0; border-radius: 7px; }}
+QSlider::sub-page:horizontal {{ background: {ACCENT_DIM}; border-radius: 3px; }}
+QLineEdit {{ background: {FIELD}; color: {ACCENT}; border: 1px solid {EDGE};
+    border-radius: 5px; padding: 2px 6px; }}
+QListWidget {{ background: {FIELD}; color: {FG}; border: none;
+    border-radius: 8px; padding: 4px; }}
+QListWidget::item:selected {{ background: {ACCENT_DIM}; color: #eaf2fb; }}
+QDockWidget {{ color: {DIM}; font-weight: 600; }}
+QDockWidget::title {{ background: {PANEL}; padding: 6px 10px;
+    border-radius: 6px; }}
+QDockWidget::close-button, QDockWidget::float-button {{
+    background: transparent; border: none; padding: 2px 6px; }}
+QDockWidget::close-button:hover, QDockWidget::float-button:hover {{
+    background: {BTN2}; border-radius: 4px; }}
+QStatusBar {{ background: {HDR}; color: {DIM}; font-family: Consolas;
+    font-size: 9pt; }}
+QScrollArea {{ border: none; background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; }}
+QScrollBar::handle:vertical {{ background: {EDGE}; border-radius: 5px;
+    min-height: 24px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+    background: transparent; }}
+QTabBar::tab {{ background: {BTN3}; color: {DIM}; padding: 5px 14px;
+    border-top-left-radius: 6px; border-top-right-radius: 6px; }}
+QTabBar::tab:selected {{ background: {PANEL}; color: {FG}; }}
+"""
+
+F_BODY = QFont("Segoe UI", 10)
+F_CAP = QFont("Segoe UI", 9)
+F_SMALL = QFont("Segoe UI", 8)
+F_MED = QFont("Segoe UI", 9, QFont.Bold)
+F_HEAD = QFont("Segoe UI", 10, QFont.Bold)
+F_MONO = QFont("Consolas", 9)
+
+
+def _find_logo(filename):
+    path = M._find_asset(filename)
+    if not path:
+        return None
+    pm = QPixmap(path)
+    return pm if not pm.isNull() else None
+
+
+def render_scan_frame(img, st, zoom, w, h):
+    """PIL pipeline shared by viewport and capture viewer.
+    Returns a QImage (RGB32)."""
+    Wd, Hd = img.size
+    frac = M.SCAN_FOV.get(st["mag"], 0.5) / zoom
+    fov_w = frac * Wd
+    fov_h = fov_w * h / w if w > 0 else fov_w
+    if fov_w < Wd:
+        cx = M.clamp(st["stage_x"], fov_w / 2, Wd - fov_w / 2)
+    else:
+        cx = Wd / 2
+    if fov_h < Hd:
+        cy = M.clamp(st["stage_y"], fov_h / 2, Hd - fov_h / 2)
+    else:
+        cy = Hd / 2
+    box = (int(cx - fov_w / 2), int(cy - fov_h / 2),
+           int(cx + fov_w / 2), int(cy + fov_h / 2))
+    region = img.crop(box)
+    region = region.resize((max(2, w), max(2, h)), Image.LANCZOS)
+
+    lamp = st.get("lamp", True)
+    lv = (st["light"] / 100.0) if lamp else 0.05
+    bright = 0.3 + 0.7 * lv
+    region = ImageEnhance.Brightness(region).enhance(bright)
+    region = ImageEnhance.Contrast(region).enhance(0.95 + 0.15 * lv)
+
+    mode = st.get("img_mode", "bf")
+    if mode == "dic":
+        region = ImageEnhance.Contrast(region).enhance(1.3)
+    elif mode == "pc":
+        region = ImageEnhance.Brightness(region).enhance(1.08)
+        region = ImageEnhance.Contrast(region).enhance(0.95)
+    elif mode == "pol":
+        region = ImageEnhance.Color(region).enhance(0.35)
+    elif mode == "fitc":
+        region = ImageOps.colorize(region.convert("L"), (2, 26, 0),
+                                   (0, 255, 102))
+    elif mode == "dapi":
+        region = ImageOps.colorize(region.convert("L"), (0, 10, 26),
+                                   (68, 102, 255))
+    elif mode == "tritc":
+        region = ImageOps.colorize(region.convert("L"), (26, 5, 0),
+                                   (255, 85, 51))
+
+    db = abs(st["focus"] - 0.5) * 2.0
+    if db > 0.03:
+        region = region.filter(ImageFilter.GaussianBlur(db * 9.0))
+
+    qimg = ImageQt(region).convertToFormat(QImage.Format_RGB32)
+    return qimg.copy()
+
+
+# ---------------------------------------------------------------- widgets
+
+class SliderCtl(QWidget):
+    """Slider with −/+ steppers (press-and-hold) and click-to-edit value."""
+
+    changed = Signal(float)
+
+    def __init__(self, label, command, pct_max=100, vmin=0.0, unit="%",
+                 signed=False, parent=None):
+        super().__init__(parent)
+        self.command = command
+        self.pct_max = pct_max          # span
+        self.vmin = vmin
+        self.unit = unit
+        self._signed = signed
+        self._pct = vmin + pct_max * 0.5
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        t = QLabel(label)
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        lay.addWidget(t)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        lay.addLayout(row)
+        self.btn_minus = QToolButton()
+        self.btn_plus = QToolButton()
+        for b, txt in ((self.btn_minus, "−"), (self.btn_plus, "+")):
+            b.setText(txt)
+            b.setFixedSize(30, 30)
+            b.setStyleSheet(
+                f"QToolButton {{ background: {BTN2}; color: {FG}; "
+                f"border-radius: 8px; font-size: 13pt; font-weight: 700; }}"
+                f"QToolButton:hover {{ background: {ACCENT_HOVER}; }}"
+                f"QToolButton:disabled {{ color: {FAINT}; }}")
+            row.addWidget(b)
+        self.rep = QTimer(self)
+        self.rep.setInterval(90)
+        self._dir = 0
+        self.rep.timeout.connect(self._tick)
+        for b, d in ((self.btn_minus, -1), (self.btn_plus, 1)):
+            b.pressed.connect(lambda dd=d: self._step_start(dd))
+            b.released.connect(self._step_stop)
+            b.setAutoRepeat(False)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, M.clamp(int(round(pct_max)), 1, 100000))
+        self.slider.setMinimumHeight(18)
+        self.slider.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        row.addWidget(self.slider, 1)
+        self.slider.valueChanged.connect(self._on_value)
+        self.val = QLabel()
+        self.val.setFont(F_MED)
+        self.val.setStyleSheet(f"color: {ACCENT};")
+        self.val.setCursor(Qt.PointingHandCursor)
+        self.val.mousePressEvent = lambda e: self._edit()
+        lay.addWidget(self.val, 0, Qt.AlignHCenter)
+        self._entry = None
+        self.set_pct(self._pct, fire=False)
+
+    # -- value plumbing -------------------------------------------------
+    def _fmt(self, v):
+        if self.unit == "px":
+            return f"{v:+.0f}" if self._signed else f"{v:.0f}"
+        return f"{v:.0f}%"
+
+    def _pct_to_val(self, pct):
+        return pct + self.vmin
+
+    def _val_to_pct(self, val):
+        return val - self.vmin
+
+    def set_range(self, span, vmin=None):
+        self.pct_max = span
+        if vmin is not None:
+            self.vmin = vmin
+        self.slider.setRange(int(round(self.vmin)),
+                             int(round(self.vmin + span)))
+        self.set_pct(self._pct, fire=False)
+
+    def set_signed(self, s):
+        self._signed = s
+        self.val.setText(self._fmt(self._pct))
+
+    def set_pct(self, pct, fire=True):
+        pct = M.clamp(pct, self.vmin, self.vmin + self.pct_max)
+        self._pct = pct
+        self.slider.blockSignals(True)
+        self.slider.setValue(int(round(pct)))
+        self.slider.blockSignals(False)
+        self.val.setText(self._fmt(pct))
+        self.btn_minus.setEnabled(pct > self.vmin + 0.001)
+        self.btn_plus.setEnabled(pct < self.vmin + self.pct_max - 0.001)
+        if fire and self.command:
+            self.command(pct)
+
+    def _on_value(self, v):
+        self.set_pct(float(v), fire=True)
+
+    def _step_start(self, d):
+        self._dir = d
+        self._tick()
+        self.rep.start()
+
+    def _tick(self):
+        step = max(1.0, self.pct_max / (200.0 if self.unit == "px" else 100.0))
+        self.set_pct(self._pct + self._dir * step)
+
+    def _step_stop(self):
+        self.rep.stop()
+        self._dir = 0
+
+    def _edit(self):
+        if self._entry is not None:
+            return
+        self.val.hide()
+        ent = QLineEdit(self._fmt(self._pct).lstrip("+"))
+        ent.setStyleSheet(
+            f"background: {FIELD}; color: {ACCENT}; border: 1px solid {EDGE};"
+            f" border-radius: 5px; padding: 2px 6px;")
+        lay = self.layout()
+        lay.insertWidget(lay.count() - 1, ent, 0, Qt.AlignHCenter)
+        ent.setFocus()
+        ent.selectAll()
+        self._entry = ent
+        ent.returnPressed.connect(self._commit)
+        ent.editingFinished.connect(self._commit_once)
+
+    def _commit_once(self):
+        # editingFinished also fires after returnPressed commit; guard
+        if self._entry is not None:
+            self._commit()
+
+    def _commit(self):
+        ent = self._entry
+        if ent is None:
+            return
+        self._entry = None
+        try:
+            pct = float(ent.text().strip().rstrip("%").removesuffix("px"))
+        except ValueError:
+            pct = self._pct
+        self.layout().removeWidget(ent)
+        ent.deleteLater()
+        self.val.show()
+        self.set_pct(pct)
+
+
+# ---------------------------------------------------------------- viewport
+
+class Minimap(QWidget):
+    """Slide-map thumbnail with viewport rectangle; drag/click to move."""
+
+    def __init__(self, app, parent=None):
+        super().__init__(parent)
+        self.app = app
+        self.setMinimumSize(210, 140)
+        self.setStyleSheet(f"background: #0a0c10; border: 1px solid {EDGE};"
+                           " border-radius: 6px;")
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#0a0c10"))
+        app = self.app
+        w, h = self.width(), self.height()
+        W, H = app._world()
+        st = app.state
+        if app.scan_thumb is not None:
+            tw, th = app.scan_thumb.width(), app.scan_thumb.height()
+            ox, oy = (w - tw) // 2, (h - th) // 2
+            p.drawPixmap(ox, oy, app.scan_thumb)
+            fw = M.SCAN_FOV[st["mag"]] * W / app.zoom
+        else:
+            ox = oy = 0
+            tw, th = w, h
+            fw = 0
+        # viewport rectangle
+        if fw > 0:
+            fov_h = fw * h / w
+            cx = M.clamp(st["stage_x"], fw / 2, W - fw / 2)
+            cy = M.clamp(st["stage_y"], fov_h / 2, H - fov_h / 2)
+            sx, sy = tw / W, th / H
+            vx = ox + (cx - fw / 2) * sx
+            vy = oy + (cy - fov_h / 2) * sy
+            p.setPen(QPen(QColor(ACCENT), 1.5))
+            p.drawRect(QRectF(vx, vy, fw * sx, fov_h * sy))
+        p.end()
+
+    def _to_world(self, pos):
+        app = self.app
+        w, h = self.width(), self.height()
+        W, H = app._world()
+        if app.scan_thumb is not None:
+            tw, th = app.scan_thumb.width(), app.scan_thumb.height()
+            ox, oy = (w - tw) // 2, (h - th) // 2
+            return (M.clamp((pos.x() - ox) / (tw / W), 0, W),
+                    M.clamp((pos.y() - oy) / (th / H), 0, H))
+        return (M.clamp(pos.x() / w * W, 0, W),
+                M.clamp(pos.y() / h * H, 0, H))
+
+    def mousePressEvent(self, e):
+        self._set_stage(e.position())
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            self._set_stage(e.position())
+
+    def _set_stage(self, pos):
+        x, y = self._to_world(pos)
+        self.app.state["stage_x"] = x
+        self.app.state["stage_y"] = y
+        self.app._sync_stage()
+        self.app.render()
+
+
+class Viewport(QGraphicsView):
+    """Microscope display: wheel = digital zoom, drag = pan stage."""
+
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        self._scene = QGraphicsScene(self)
+        self.setScene(self._scene)
+        self._item = QGraphicsPixmapItem()
+        self._scene.addItem(self._item)
+        self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        self.setDragMode(QGraphicsView.NoDrag)
+        self.setStyleSheet(f"background: {VIEW_BG}; border: none;")
+        self.setFrameShape(QFrame.NoFrame)
+        self._drag_last = None
+        self._scan_fx = -1.0     # mock scan line progress 0..1, -1 idle
+        self._scan_pct = 0
+
+    # -- frame ----------------------------------------------------------
+    def set_frame(self, qimg):
+        pm = QPixmap.fromImage(qimg)
+        self._item.setPixmap(pm)
+        self._scene.setSceneRect(QRectF(pm.rect()))
+        self.fitInView(self._scene.sceneRect(), Qt.KeepAspectRatio)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self._item.pixmap() and not self._item.pixmap().isNull():
+            self.fitInView(self._scene.sceneRect(), Qt.KeepAspectRatio)
+        self.app.render()
+
+    def wheelEvent(self, e):
+        d = e.angleDelta().y()
+        f = 1.12 if d > 0 else 1 / 1.12
+        self.app.zoom = M.clamp(self.app.zoom * f, 0.4, 10.0)
+        self.app._sync_stage()
+        self.app.render()
+
+    # -- drag pans the stage ---------------------------------------------
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._drag_last = e.position()
+            self.setCursor(Qt.ClosedHandCursor)
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._drag_last is not None and \
+                (e.buttons() & Qt.LeftButton):
+            app = self.app
+            W, H = app._world()
+            rect = self._scene.sceneRect()
+            vw = max(rect.width(), 1)
+            vh = max(rect.height(), 1)
+            # world units per view pixel at current zoom
+            mag = app.state["mag"]
+            frac = M.SCAN_FOV.get(mag, 0.5) / app.zoom
+            fov_w = frac * W
+            dx = (self._drag_last.x() - e.position().x()) / self.width() * fov_w
+            dy = (self._drag_last.y() - e.position().y()) / self.height() * \
+                fov_w * vh / vw
+            app.state["stage_x"] = M.clamp(app.state["stage_x"] + dx, 0, W)
+            app.state["stage_y"] = M.clamp(app.state["stage_y"] + dy, 0, H)
+            self._drag_last = e.position()
+            app._sync_stage()
+            app.render()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._drag_last = None
+        self.setCursor(Qt.ArrowCursor)
+        super().mouseReleaseEvent(e)
+
+    # -- overlay: reticle, scale bar, scan line ---------------------------
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self.viewport())
+        app = self.app
+        w, h = self.width(), self.height()
+        st = app.state
+        if app.scan_img is not None:
+            ccx, ccy = w / 2, h / 2
+            p.setPen(QPen(QColor("#1f5a4a"), 1))
+            p.drawLine(0, int(ccy), w, int(ccy))
+            p.drawLine(int(ccx), 0, int(ccx), h)
+            p.setPen(QPen(QColor("#1f5a4a"), 1.4))
+            p.drawEllipse(QRectF(ccx - 18, ccy - 18, 36, 36))
+            # scale bar
+            Wd, _Hd = app.scan_img.size
+            frac = M.SCAN_FOV.get(st["mag"], 0.5) / app.zoom
+            fov_w = frac * Wd
+            world_px_per_um = 1.0 / M.SCAN_UM_PER_PX
+            scale = w / max(fov_w, 1)
+            target = 110.0
+            length = next((v for v in M.SCALE_STEPS
+                           if v * world_px_per_um * scale <= target),
+                          M.SCALE_STEPS[-1])
+            bw = length * world_px_per_um * scale
+            bx, by = w - bw - 18, h - 26
+            p.setPen(QPen(QColor("#e8f0ea"), 2))
+            p.drawLine(int(bx), int(by), int(bx + bw), int(by))
+            p.drawLine(int(bx), int(by - 4), int(bx), int(by + 4))
+            p.drawLine(int(bx + bw), int(by - 4), int(bx + bw),
+                       int(by + 4))
+            p.setFont(F_SMALL)
+            p.setPen(QColor("#9fd8c0"))
+            p.drawText(int(bx + bw / 2 - 12), int(by - 10),
+                       f"{length} µm")
+            if st["mag"] == 100:
+                p.setPen(QColor("#d8a05a"))
+                p.drawText(10, 20, "100x — digital zoom")
+        # mock scan line
+        if self._scan_fx >= 0:
+            y = self._scan_fx * h
+            p.setPen(QPen(QColor(ACCENT), 3))
+            p.drawLine(0, int(y), w, int(y))
+            p.fillRect(0, int(max(0, y - 14)), w,
+                       int(min(h, y + 14) - max(0, y - 14)),
+                       QColor(ACCENT))
+        p.end()
+
+
+# ---------------------------------------------------------------- dialogs
+
+class CaptureDialog(QDialog):
+    """Zoomable/pannable capture viewer."""
+
+    def __init__(self, parent, label, state, payload):
+        super().__init__(parent)
+        self.setWindowTitle(f"Capture — {label}")
+        self.resize(860, 620)
+        self.setMinimumSize(480, 380)
+        self.setStyleSheet(SS)
+        self.st = dict(state)
+        self.state = self.st
+        self.zoom = 1.0
+        self.scan_img = payload[1] if payload[0] == "scan" else None
+        self._drag_last = None
+        self.img = self.scan_img
+        self._sync_stage = lambda: None
+        self.render = self._render
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout()
+        t = QLabel(f"{label}   ·   drag to pan · scroll to zoom")
+        t.setFont(F_CAP)
+        t.setStyleSheet(f"color: {DIM}; padding-left: 10px;")
+        bar.addWidget(t)
+        bar.addStretch(1)
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        bar.addWidget(close)
+        lay.addLayout(bar)
+        self.view = Viewport(self)
+        lay.addWidget(self.view, 1)
+        self.view.app = self   # reuse viewport for pan/zoom
+        self._render()
+
+    def _world(self):
+        return self.img.size if self.img is not None else (1, 1)
+
+    def _render(self):
+        if self.img is None:
+            return
+        w = max(self.view.viewport().width(), 64)
+        h = max(self.view.viewport().height(), 64)
+        qimg = render_scan_frame(self.img, self.st, self.zoom, w, h)
+        self.view.set_frame(qimg)
+
+    def wheelEvent(self, e):  # unused; handled by inner view
+        pass
+
+
+class SimpleCaptures(QDialog):
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.setWindowTitle("Captured Images")
+        self.resize(460, 420)
+        self.setMinimumSize(340, 300)
+        self.setStyleSheet(SS)
+        lay = QVBoxLayout(self)
+        t = QLabel("Captured Images")
+        t.setFont(F_HEAD)
+        t.setAlignment(Qt.AlignCenter)
+        lay.addWidget(t)
+        self.lst = QListWidget()
+        self.lst.itemDoubleClicked.connect(lambda *_: self._open())
+        for label, _st, _p in app.captures:
+            self.lst.addItem(label)
+        if not app.captures:
+            self.lst.addItem("  No captures yet — press Capture Image")
+        lay.addWidget(self.lst, 1)
+        btn = QPushButton("Close")
+        btn.setFixedWidth(120)
+        btn.clicked.connect(self.accept)
+        lay.addWidget(btn, 0, Qt.AlignHCenter)
+
+    def _open(self):
+        row = self.lst.currentRow()
+        if row < 0 or row >= len(self.app.captures):
+            return
+        label, st, payload = self.app.captures[row]
+        CaptureDialog(self, label, st, payload).exec()
+
+
+# ---------------------------------------------------------------- main app
+
+class ScopeApp(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("LS-Demo Virtual Microscope")
+        self.resize(1360, 860)
+        self.setMinimumSize(1100, 720)
+        self.setStyleSheet(SS)
+        self.statusBar().setFont(F_MONO)
+
+        self.slides = []
+        self.n_spec = 0
+        self.slide_idx = 0
+        self.mode = "scan"
+        self.scan_files = M.find_scans()
+        self.scan_i = 0
+        self.scan_img = None
+        self.scan_thumb = None
+        self._scan_path = None
+        self.captures = []
+        self.scanning = False
+        self.scan_step_i = 0
+        self._scan_fx = -1.0
+        self._scan_pct = 0
+
+        self.state = dict(stage_x=M.WORLD_W / 2, stage_y=M.WORLD_H / 2,
+                          mag=10, focus=0.5, light=100.0, lamp=True,
+                          img_mode="bf")
+        self.focus_base = 0.5
+        self.fine_val = 1.0
+        self.ui_mode = "simple"
+        self.mocks = set()
+        self.zoom = 1.0
+        self.stage_origin = "center"
+        self.invert_y = False
+
+        self.img_logo = _find_logo("evident-logo-primary-rgb-rev.png")
+        self.img_logo_sm = _find_logo(
+            "evident-logo-secondary-rgb-rev.png")
+
+        if self.scan_files:
+            self._load_scan()
+        W0, H0 = self._world()
+        self.state["stage_x"] = W0 / 2
+        self.state["stage_y"] = H0 / 2
+
+        self._build()
+        self._set_mag(self.state["mag"])
+        self._update_slide_info()
+        self._set_ui("simple")
+        self.render()
+
+    # ------------------------------------------------------------- helpers
+
+    def _world(self):
+        return self.scan_img.size if self.scan_img is not None \
+            else (M.WORLD_W, M.WORLD_H)
+
+    def _load_scan(self):
+        path = self.scan_files[self.scan_i][1]
+        if self.scan_img is not None and self._scan_path == path:
+            return
+        self._scan_path = path
+        img = Image.open(path)
+        img.load()
+        if img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        img.thumbnail((2560, 2560), Image.LANCZOS)
+        self.scan_img = img
+        t = img.copy()
+        t.thumbnail((200, 140), Image.LANCZOS)
+        self.scan_thumb = QPixmap.fromImage(ImageQt(t)).copy()
+
+    # ------------------------------------------------------------- build
+
+    def _build(self):
+        # ---- central widget: header + viewport ----
+        central = QWidget()
+        central.setStyleSheet(f"background: {BG};")
+        self.setCentralWidget(central)
+        vbox = QVBoxLayout(central)
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(0)
+
+        # header
+        hdr = QWidget()
+        hdr.setFixedHeight(52)
+        hdr.setStyleSheet(f"background: {HDR};")
+        hl = QHBoxLayout(hdr)
+        hl.setContentsMargins(16, 0, 16, 0)
+        hl.setSpacing(10)
+        if self.img_logo:
+            lm = QLabel()
+            lm.setPixmap(self.img_logo.scaled(
+                120, 25, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            hl.addWidget(lm)
+        title = QLabel("Virtual Microscope")
+        title.setFont(F_HEAD)
+        hl.addWidget(title)
+        hl.addStretch(1)
+        self.state_lbl = QLabel("")
+        self.state_lbl.setFont(F_MONO)
+        self.state_lbl.setStyleSheet(f"color: {DIM};")
+        hl.addWidget(self.state_lbl)
+        self.mag_label = QLabel("")
+        self.mag_label.setFont(F_HEAD)
+        hl.addWidget(self.mag_label)
+        # segmented mode switch
+        self.btn_simple = QPushButton("Simple")
+        self.btn_pro = QPushButton("Pro")
+        for b in (self.btn_simple, self.btn_pro):
+            b.setCheckable(True)
+            b.setFixedWidth(76)
+            hl.addWidget(b)
+        self.btn_simple.setChecked(True)
+        self.btn_group = QButtonGroup(self)
+        self.btn_group.setExclusive(True)
+        self.btn_group.addButton(self.btn_simple, 0)
+        self.btn_group.addButton(self.btn_pro, 1)
+        self.btn_simple.clicked.connect(lambda: self._set_ui("simple"))
+        self.btn_pro.clicked.connect(lambda: self._set_ui("pro"))
+        vbox.addWidget(hdr)
+
+        # viewport
+        self.view = Viewport(self)
+        vbox.addWidget(self.view, 1)
+
+        # ---- docks ----
+        self._build_spec_dock()
+        self._build_controls_dock()
+        self._build_capture_dock()
+        self._build_tools_dock()
+
+        # initial dock layout
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.dock_spec)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.dock_cap)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.dock_tools)
+        self.tabifyDockWidget(self.dock_cap, self.dock_tools)
+        self.dock_tools.raise_()
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_ctrl)
+        self.resizeDocks([self.dock_spec], [280], Qt.Horizontal)
+        self.resizeDocks([self.dock_ctrl], [170], Qt.Vertical)
+
+    # -- scroll-area helper ----------------------------------------------
+    def _scrolled(self, widget):
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QFrame.NoFrame)
+        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sa.setWidget(widget)
+        return sa
+
+    # -- specimen dock (left) --------------------------------------------
+    def _build_spec_dock(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(4)
+
+        t = QLabel("Scan Slides")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        lay.addWidget(t)
+        self.slide_list = QListWidget()
+        self.slide_list.setFont(F_BODY)
+        for label, _p in self.scan_files:
+            self.slide_list.addItem(f"◈ {label}  ·  scan")
+        self.slide_list.setCurrentRow(0)
+        self.slide_list.currentRowChanged.connect(self._on_slide_row)
+        lay.addWidget(self.slide_list, 1)
+
+        self.slide_info = QLabel("")
+        self.slide_info.setFont(F_CAP)
+        self.slide_info.setStyleSheet(f"color: {DIM};")
+        self.slide_info.setWordWrap(True)
+        lay.addWidget(self.slide_info)
+
+        t = QLabel("Slide Map")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        lay.addWidget(t)
+        self.mini = Minimap(self)
+        lay.addWidget(self.mini)
+
+        sf = QHBoxLayout()
+        self.stage_lbl = QLabel("X +0  Y +0")
+        self.stage_lbl.setFont(F_MONO)
+        self.stage_lbl.setStyleSheet(f"color: {DIM};")
+        sf.addWidget(self.stage_lbl)
+        sf.addStretch(1)
+        c = QPushButton("Center")
+        c.setObjectName("quiet")
+        c.setFont(F_SMALL)
+        c.clicked.connect(self._center)
+        sf.addWidget(c)
+        lay.addLayout(sf)
+
+        # ---- simple-mode zoom & stage (hidden in pro) ----
+        self.simple_zoom = QWidget()
+        szl = QVBoxLayout(self.simple_zoom)
+        szl.setContentsMargins(0, 6, 0, 0)
+        szl.setSpacing(4)
+        t = QLabel("Zoom & Stage")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        szl.addWidget(t)
+        of = QHBoxLayout()
+        self.sz_obj_btns = {}
+        og = QButtonGroup(self.simple_zoom)
+        og.setExclusive(True)
+        for m in M.OBJECTIVES:
+            b = QPushButton(f"{m}x")
+            b.setCheckable(True)
+            b.setFixedHeight(30)
+            og.addButton(b)
+            b.clicked.connect(lambda _=False, mm=m: self._set_mag(mm))
+            of.addWidget(b)
+            self.sz_obj_btns[m] = b
+        szl.addLayout(of)
+        zf = QHBoxLayout()
+        zm = QPushButton("−")
+        zm.setFixedSize(30, 30)
+        zm.clicked.connect(lambda: self._zoom_by(1 / 1.12))
+        zf.addWidget(zm)
+        self.sz_zlbl = QLabel("1.00x")
+        self.sz_zlbl.setFont(F_MED)
+        self.sz_zlbl.setStyleSheet(f"color: {ACCENT};")
+        self.sz_zlbl.setFixedWidth(56)
+        self.sz_zlbl.setAlignment(Qt.AlignCenter)
+        zf.addWidget(self.sz_zlbl)
+        zp = QPushButton("+")
+        zp.setFixedSize(30, 30)
+        zp.clicked.connect(lambda: self._zoom_by(1.12))
+        zf.addWidget(zp)
+        zr = QPushButton("1x")
+        zr.setObjectName("faint")
+        zr.setFont(F_SMALL)
+        zr.clicked.connect(self._zoom_reset)
+        zf.addWidget(zr)
+        zf.addStretch(1)
+        szl.addLayout(zf)
+        self.sz_x = SliderCtl("STAGE X", self._k_x, pct_max=100,
+                              unit="px", signed=True)
+        self.sz_y = SliderCtl("STAGE Y", self._k_y, pct_max=100,
+                              unit="px", signed=True)
+        szl.addWidget(self.sz_x)
+        szl.addWidget(self.sz_y)
+        tf = QHBoxLayout()
+        self.sz_origin_btn = QPushButton("0,0 CENTER")
+        self.sz_origin_btn.setObjectName("quiet")
+        self.sz_origin_btn.setFont(F_SMALL)
+        self.sz_origin_btn.clicked.connect(self._toggle_origin)
+        tf.addWidget(self.sz_origin_btn)
+        self.sz_iy_btn = QPushButton("Y AXIS")
+        self.sz_iy_btn.setObjectName("quiet")
+        self.sz_iy_btn.setFont(F_SMALL)
+        self.sz_iy_btn.clicked.connect(self._toggle_invert_y)
+        tf.addWidget(self.sz_iy_btn)
+        szl.addLayout(tf)
+        lay.addWidget(self.simple_zoom)
+
+        # ---- pro-only extras ----
+        self.left_extra = QWidget()
+        el = QVBoxLayout(self.left_extra)
+        el.setContentsMargins(0, 6, 0, 0)
+        el.setSpacing(4)
+
+        t = QLabel("Imaging Mode")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        el.addWidget(t)
+        modef = QHBoxLayout()
+        self.mode_btns = {}
+        mg = QButtonGroup(self.left_extra)
+        mg.setExclusive(True)
+        for txt, m in (("BF", "bf"), ("DIC", "dic"), ("POL", "pol"),
+                       ("PC", "pc"), ("FITC", "fitc"), ("DAPI", "dapi"),
+                       ("TRITC", "tritc")):
+            b = QPushButton(txt)
+            b.setCheckable(True)
+            b.setFixedHeight(30)
+            mg.addButton(b)
+            b.clicked.connect(lambda _=False, mm=m: self._set_img_mode(mm))
+            modef.addWidget(b)
+            self.mode_btns[m] = b
+        self.mode_btns["bf"].setChecked(True)
+        el.addLayout(modef)
+
+        t = QLabel("Advanced")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        el.addWidget(t)
+        adv = QGridLayout()
+        adv.setSpacing(2)
+        for i, name in enumerate(("Z-STACK", "AUTOFOCUS", "PEAKING",
+                                  "KÖHLER", "LAMP DIMMER", "TIME-LAPSE",
+                                  "BATCH CAP.", "EXT. SYNC")):
+            b = QPushButton(name)
+            b.setObjectName("quiet")
+            b.setFont(F_SMALL)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, n=name: self._mock(n))
+            adv.addWidget(b, i // 4, i % 4)
+        el.addLayout(adv)
+
+        t = QLabel("More Tools")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        el.addWidget(t)
+        ext = QGridLayout()
+        ext.setSpacing(2)
+        for i, name in enumerate(("DARKFIELD", "FLUORESCENCE", "PHASE RING",
+                                  "SPECIMEN ROT", "AUTO EXP", "EDGE ENH",
+                                  "DECONV", "STITCH", "GRID", "SCALIBAR",
+                                  "CROSSHAIR", "RAW EXPORT", "LIVE VIEW",
+                                  "COLOR ADJ", "SHADING CORR", "FLAT-FIELD",
+                                  "DARK CORR", "MULTI-FOCUS")):
+            b = QPushButton(name)
+            b.setObjectName("faint")
+            b.setFont(F_SMALL)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, n=name: self._mock(n))
+            ext.addWidget(b, i // 6, i % 6)
+        el.addLayout(ext)
+
+        t = QLabel("AI & Cloud")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        el.addWidget(t)
+        ai = QGridLayout()
+        ai.setSpacing(2)
+        for i, name in enumerate((
+                "CLOUD SAVE", "AI INFERENCE", "FIND SPECIMEN",
+                "BLEND+STITCH", "SPOT AOI", "CELL ANALYSIS",
+                "KEY AREAS", "AI DIAGNOSIS", "IMS", "STORAGE",
+                "WORKFLOW", "VECTORIZATION", "TELEMETRY",
+                "REMOTE MON", "QC", "INLINE QA")):
+            b = QPushButton(name)
+            b.setFont(F_SMALL)
+            b.setStyleSheet(
+                f"QPushButton {{ background: #233247; color: #8fb8e8;"
+                f" border: none; border-radius: 6px; padding: 4px;"
+                f" font-size: 8pt; font-weight: 600; }}"
+                f"QPushButton:hover {{ background: {ACCENT_HOVER};"
+                f" color: white; }}"
+                f"QPushButton:checked {{ background: {ACCENT_DIM};"
+                f" color: white; }}")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, n=name: self._mock(n))
+            ai.addWidget(b, i // 6, i % 6)
+        el.addLayout(ai)
+
+        t = QLabel("Illumination & Stage")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        el.addWidget(t)
+        self.ctl_field = SliderCtl("FIELD STOP", self._k_field)
+        self.ctl_cond = SliderCtl("CONDENSER", self._k_cond)
+        self.ctl_temp = SliderCtl("SENSOR °C", self._k_temp)
+        self.ctl_z = SliderCtl("Z-DRIVE", self._k_z)
+        self.ctl_bin = SliderCtl("BINNING", self._k_bin)
+        for c in (self.ctl_field, self.ctl_cond, self.ctl_temp,
+                  self.ctl_z, self.ctl_bin):
+            el.addWidget(c)
+
+        lay.addWidget(self.left_extra)
+        lay.addStretch(1)
+        self.dock_spec = QDockWidget("Specimen", self)
+        self.dock_spec.setObjectName("dock_spec")
+        self.dock_spec.setWidget(self._scrolled(w))
+
+    # -- controls dock (bottom): simple bar or pro console ---------------
+    def _build_controls_dock(self):
+        self.ctrl_host = QWidget()
+        self.ctrl_lay = QVBoxLayout(self.ctrl_host)
+        self.ctrl_lay.setContentsMargins(0, 0, 0, 0)
+        self.ctrl_lay.setSpacing(0)
+
+        # pro console
+        self.console_w = QWidget()
+        cl = QHBoxLayout(self.console_w)
+        cl.setContentsMargins(12, 8, 12, 8)
+        cl.setSpacing(16)
+        # objective turret
+        tur = QVBoxLayout()
+        tl = QLabel("OBJECTIVES")
+        tl.setFont(F_SMALL)
+        tl.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        tur.addWidget(tl)
+        br = QHBoxLayout()
+        self.obj_btns = {}
+        og = QButtonGroup(self.console_w)
+        og.setExclusive(True)
+        for m in M.OBJECTIVES:
+            b = QPushButton(f"{m}x")
+            b.setCheckable(True)
+            b.setFixedSize(52, 34)
+            og.addButton(b)
+            b.clicked.connect(lambda _=False, mm=m: self._set_mag(mm))
+            br.addWidget(b)
+            self.obj_btns[m] = b
+        tur.addLayout(br)
+        ar = QHBoxLayout()
+        self.scan_btn = QPushButton("AUTO SCAN")
+        self.scan_btn.setObjectName("quiet")
+        self.scan_btn.setFont(F_SMALL)
+        self.scan_btn.clicked.connect(self._toggle_scan)
+        ar.addWidget(self.scan_btn)
+        cap = QPushButton("CAPTURE")
+        cap.setObjectName("accentdim")
+        cap.setFont(F_SMALL)
+        cap.clicked.connect(self._capture)
+        ar.addWidget(cap)
+        tur.addLayout(ar)
+        cl.addLayout(tur)
+
+        # sliders
+        kn = QHBoxLayout()
+        kn.setSpacing(18)
+        self.ctl_light = SliderCtl("LIGHT", self._k_light, pct_max=200)
+        self.ctl_coarse = SliderCtl("COARSE", self._k_coarse)
+        self.ctl_fine = SliderCtl("FINE", self._k_fine, pct_max=200)
+        self.ctl_x = SliderCtl("STAGE X", self._k_x, pct_max=100,
+                               unit="px", signed=True)
+        self.ctl_y = SliderCtl("STAGE Y", self._k_y, pct_max=100,
+                               unit="px", signed=True)
+        for c in (self.ctl_light, self.ctl_coarse, self.ctl_fine,
+                  self.ctl_x, self.ctl_y):
+            kn.addWidget(c, 1)
+        cl.addLayout(kn, 1)
+
+        # lamp / toggles / logo column
+        lampf = QVBoxLayout()
+        lampf.setSpacing(4)
+        self.lamp_btn = QPushButton("LAMP: ON")
+        self.lamp_btn.setCheckable(True)
+        self.lamp_btn.setChecked(True)
+        self.lamp_btn.setStyleSheet(
+            f"QPushButton {{ background: {BTN}; color: {AMBER};"
+            f" border: none; border-radius: 7px; padding: 6px 12px;"
+            f" font-weight: 600; }}"
+            f"QPushButton:checked {{ color: {AMBER}; }}"
+            f"QPushButton:unchecked {{ color: {DIM}; }}")
+        self.lamp_btn.clicked.connect(self._toggle_lamp)
+        lampf.addWidget(self.lamp_btn)
+        self.origin_btn = QPushButton("0,0 AT CENTER")
+        self.origin_btn.setObjectName("quiet")
+        self.origin_btn.setFont(F_SMALL)
+        self.origin_btn.clicked.connect(self._toggle_origin)
+        lampf.addWidget(self.origin_btn)
+        self.invert_y_btn = QPushButton("Y AXIS: NORMAL")
+        self.invert_y_btn.setObjectName("quiet")
+        self.invert_y_btn.setFont(F_SMALL)
+        self.invert_y_btn.clicked.connect(self._toggle_invert_y)
+        lampf.addWidget(self.invert_y_btn)
+        if self.img_logo_sm:
+            lm = QLabel()
+            lm.setPixmap(self.img_logo_sm.scaled(
+                95, 20, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            lm.setAlignment(Qt.AlignCenter)
+            lampf.addWidget(lm)
+        cl.addLayout(lampf)
+        self.ctrl_lay.addWidget(self.console_w)
+
+        # simple action bar
+        self.simple_bar_w = QWidget()
+        sbl = QHBoxLayout(self.simple_bar_w)
+        sbl.setContentsMargins(10, 8, 10, 8)
+        sbl.setSpacing(10)
+        self.btn_scan_simple = QPushButton("Start Scan")
+        self.btn_scan_simple.setObjectName("primary")
+        self.btn_scan_simple.setFixedHeight(40)
+        self.btn_scan_simple.clicked.connect(self._simple_scan)
+        sbl.addWidget(self.btn_scan_simple, 1)
+        b = QPushButton("Capture Image")
+        b.setFixedHeight(40)
+        b.clicked.connect(self._capture)
+        sbl.addWidget(b, 1)
+        b = QPushButton("Open Captures")
+        b.setObjectName("quiet")
+        b.setFixedHeight(40)
+        b.clicked.connect(self._open_simple_captures)
+        sbl.addWidget(b, 1)
+        b = QPushButton("Pro Mode")
+        b.setObjectName("accentdim")
+        b.setFixedHeight(40)
+        b.clicked.connect(lambda: self._set_ui("pro"))
+        sbl.addWidget(b, 1)
+        self.ctrl_lay.addWidget(self.simple_bar_w)
+
+        self.dock_ctrl = QDockWidget("Controls", self)
+        self.dock_ctrl.setObjectName("dock_ctrl")
+        self.dock_ctrl.setWidget(self.ctrl_host)
+        self.dock_ctrl.setFeatures(QDockWidget.DockWidgetMovable |
+                                   QDockWidget.DockWidgetFloatable |
+                                   QDockWidget.DockWidgetClosable)
+
+    # -- captures dock (right) --------------------------------------------
+    def _build_capture_dock(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(6)
+        self.cap_list = QListWidget()
+        self.cap_list.setFont(F_BODY)
+        self.cap_list.itemDoubleClicked.connect(lambda *_: self._open_capture())
+        self.cap_list.addItem("  No captures yet — press Capture Image")
+        lay.addWidget(self.cap_list, 1)
+        row = QHBoxLayout()
+        b = QPushButton("Open")
+        b.setObjectName("accentdim")
+        b.clicked.connect(self._open_capture)
+        row.addWidget(b)
+        b = QPushButton("Clear")
+        b.setObjectName("quiet")
+        b.clicked.connect(self._clear_captures)
+        row.addWidget(b)
+        lay.addLayout(row)
+        self.dock_cap = QDockWidget("Captures", self)
+        self.dock_cap.setObjectName("dock_cap")
+        self.dock_cap.setWidget(self._scrolled(w))
+        self.dock_cap.setFeatures(QDockWidget.DockWidgetMovable |
+                                  QDockWidget.DockWidgetFloatable |
+                                  QDockWidget.DockWidgetClosable)
+
+    # -- tools dock (right, tabified) --------------------------------------
+    def _build_tools_dock(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(4)
+
+        t = QLabel("Histogram")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        lay.addWidget(t)
+        self.hist = QLabel()
+        self.hist.setFixedHeight(56)
+        self.hist.setStyleSheet(f"background: {FIELD}; border-radius: 6px;")
+        lay.addWidget(self.hist)
+        self._draw_hist()
+
+        t = QLabel("Export")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        lay.addWidget(t)
+        ex = QHBoxLayout()
+        for fmt in ("PNG", "TIFF", "JPEG"):
+            b = QPushButton(fmt)
+            b.setObjectName("quiet")
+            b.setFont(F_SMALL)
+            b.clicked.connect(lambda _=False, f=fmt: self._mock(f"EXPORT {f}"))
+            ex.addWidget(b)
+        lay.addLayout(ex)
+
+        t = QLabel("Presets")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        lay.addWidget(t)
+        pf = QHBoxLayout()
+        for txt, n in (("Save", "SAVE PRESET"), ("Load", "LOAD PRESET"),
+                       ("Cal", "CALIBRATE")):
+            b = QPushButton(txt)
+            b.setObjectName("quiet")
+            b.setFont(F_SMALL)
+            b.clicked.connect(lambda _=False, nn=n: self._mock(nn))
+            pf.addWidget(b)
+        lay.addLayout(pf)
+
+        t = QLabel("Camera")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        lay.addWidget(t)
+        self.ctl_exp = SliderCtl("EXPOSURE", self._k_exp)
+        self.ctl_gain = SliderCtl("GAIN", self._k_gain)
+        self.ctl_wb = SliderCtl("WB TEMP", self._k_wb)
+        for c in (self.ctl_exp, self.ctl_gain, self.ctl_wb):
+            lay.addWidget(c)
+
+        t = QLabel("Detector")
+        t.setFont(F_SMALL)
+        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        lay.addWidget(t)
+        det = QHBoxLayout()
+        for name in ("sCMOS", "CCD", "EMCCD", "PMT"):
+            b = QPushButton(name)
+            b.setObjectName("quiet")
+            b.setFont(F_SMALL)
+            b.clicked.connect(lambda _=False, n=name: self._mock(f"DET {n}"))
+            det.addWidget(b)
+        lay.addLayout(det)
+        lay.addStretch(1)
+
+        self.dock_tools = QDockWidget("Tools", self)
+        self.dock_tools.setObjectName("dock_tools")
+        self.dock_tools.setWidget(self._scrolled(w))
+        self.dock_tools.setFeatures(QDockWidget.DockWidgetMovable |
+                                    QDockWidget.DockWidgetFloatable |
+                                    QDockWidget.DockWidgetClosable)
+
+    # ------------------------------------------------------------- state
+
+    def _on_slide_row(self, row):
+        if row < 0 or row == self.slide_idx or row >= len(self.scan_files):
+            return
+        self.slide_idx = row
+        self.scan_i = row
+        self.state["focus"] = 0.5
+        self.focus_base = 0.5
+        self.fine_val = 1.0
+        self.zoom = 1.0
+        self._load_scan()
+        W, H = self._world()
+        self.state["stage_x"] = W / 2
+        self.state["stage_y"] = H / 2
+        self._sync_knobs()
+        self._update_slide_info()
+        self.render()
+
+    def _update_slide_info(self):
+        if self.scan_files:
+            label, path = self.scan_files[self.scan_i]
+            self.slide_info.setText(
+                f"{label}\nImage of the Year winner\n"
+                f"{os.path.basename(path)}")
+
+    def _set_mag(self, m):
+        self.state["mag"] = m
+        self.zoom = 1.0
+        for mm, b in self.obj_btns.items():
+            b.setChecked(mm == m)
+        for mm, b in self.sz_obj_btns.items():
+            b.setChecked(mm == m)
+        self._sync_knobs()
+        self.render()
+
+    def _k_light(self, v):
+        self.state["light"] = v
+        self.render()
+
+    def _k_coarse(self, v):
+        self.focus_base = v / 100.0
+        self._apply_focus()
+        self.ctl_coarse.set_pct(self.focus_base * 100.0, fire=False)
+        self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
+
+    def _k_fine(self, v):
+        self.fine_val = v / 100.0
+        self._apply_focus()
+        self.ctl_coarse.set_pct(self.focus_base * 100.0, fire=False)
+        self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
+
+    def _apply_focus(self):
+        self.state["focus"] = M.clamp(
+            self.focus_base + (self.fine_val - 1.0) * 0.3, 0, 1)
+        self.render()
+
+    def _k_x(self, v):
+        W, _H = self._world()
+        x = W / 2 + v if self.stage_origin == "center" else v
+        self.state["stage_x"] = M.clamp(x, 0.0, W)
+        self.render()
+
+    def _k_y(self, v):
+        _W, H = self._world()
+        s = -1.0 if self.invert_y else 1.0
+        if self.stage_origin == "center":
+            y = H / 2 + s * v
+        else:
+            y = H / 2 + s * (v - H / 2)
+        self.state["stage_y"] = M.clamp(y, 0.0, H)
+        self.render()
+
+    def _toggle_origin(self):
+        self.stage_origin = ("topleft" if self.stage_origin == "center"
+                             else "center")
+        active = self.stage_origin == "topleft"
+        self.origin_btn.setText("0,0 AT TOP LEFT" if active
+                                else "0,0 AT CENTER")
+        self.origin_btn.setStyleSheet(
+            f"color: {ACCENT};" if active else "")
+        self._sync_knobs()
+        self.render()
+
+    def _toggle_invert_y(self):
+        self.invert_y = not self.invert_y
+        self.invert_y_btn.setText("Y AXIS: INVERTED" if self.invert_y
+                                  else "Y AXIS: NORMAL")
+        self.invert_y_btn.setStyleSheet(
+            f"color: {ACCENT};" if self.invert_y else "")
+        self._sync_knobs()
+        self.render()
+
+    def _sync_knobs(self):
+        st = self.state
+        W, H = self._world()
+        self.focus_base = st["focus"]
+        self.fine_val = 1.0
+        self.ctl_light.set_pct(st["light"], fire=False)
+        self.ctl_coarse.set_pct(self.focus_base * 100.0, fire=False)
+        self.ctl_fine.set_pct(self.fine_val * 100.0, fire=False)
+        self._sync_stage_pair(self.ctl_x, self.ctl_y)
+        self._sync_stage_pair(self.sz_x, self.sz_y)
+        self._sync_zoom_labels()
+
+    def _sync_stage_pair(self, cx, cy):
+        st = self.state
+        W, H = self._world()
+        s = -1.0 if self.invert_y else 1.0
+        if self.stage_origin == "center":
+            cx.set_signed(True)
+            cy.set_signed(True)
+            cx.set_range(W, vmin=-W / 2)
+            cy.set_range(H, vmin=-H / 2)
+            cx.set_pct(st["stage_x"] - W / 2, fire=False)
+            cy.set_pct(s * (st["stage_y"] - H / 2), fire=False)
+        else:
+            cx.set_signed(False)
+            cy.set_signed(False)
+            cx.set_range(W, vmin=0)
+            cy.set_range(H, vmin=0)
+            cx.set_pct(st["stage_x"], fire=False)
+            cy.set_pct(H / 2 + s * (st["stage_y"] - H / 2), fire=False)
+
+    def _sync_stage(self):
+        self._sync_stage_pair(self.ctl_x, self.ctl_y)
+        self._sync_stage_pair(self.sz_x, self.sz_y)
+        self._sync_zoom_labels()
+
+    def _sync_zoom_labels(self):
+        self.sz_zlbl.setText(f"{self.zoom:.2f}x")
+        active = self.stage_origin == "topleft"
+        self.sz_origin_btn.setText("0,0 TOP LEFT" if active
+                                   else "0,0 CENTER")
+        self.sz_origin_btn.setStyleSheet(
+            f"color: {ACCENT};" if active else "")
+        self.sz_iy_btn.setText("Y INVERTED" if self.invert_y else "Y AXIS")
+        self.sz_iy_btn.setStyleSheet(
+            f"color: {ACCENT};" if self.invert_y else "")
+
+    def _zoom_by(self, f):
+        self.zoom = M.clamp(self.zoom * f, 0.4, 10.0)
+        self._sync_stage()
+        self.render()
+
+    def _zoom_reset(self):
+        self.zoom = 1.0
+        self._sync_stage()
+        self.render()
+
+    def _set_img_mode(self, m):
+        self.state["img_mode"] = m
+        for mm, b in self.mode_btns.items():
+            b.setChecked(mm == m)
+        self.render()
+
+    def _mock(self, name):
+        if name in self.mocks:
+            self.mocks.discard(name)
+            sender = self.sender()
+            if isinstance(sender, QPushButton):
+                sender.setChecked(False)
+        else:
+            self.mocks.add(name)
+            sender = self.sender()
+            if isinstance(sender, QPushButton):
+                sender.setChecked(True)
+        self.render()
+
+    def _k_field(self, v):
+        self.mocks.add("FIELD STOP")
+        self.render()
+
+    def _k_cond(self, v):
+        self.mocks.add("CONDENSER")
+        self.render()
+
+    def _k_temp(self, v):
+        self.mocks.add("SENSOR °C")
+        self.render()
+
+    def _k_z(self, v):
+        self.mocks.add("Z-DRIVE")
+        self.render()
+
+    def _k_bin(self, v):
+        self.mocks.add("BINNING")
+        self.render()
+
+    def _k_exp(self, v):
+        self.mocks.add("EXPOSURE")
+        self.render()
+
+    def _k_gain(self, v):
+        self.mocks.add("GAIN")
+        self.render()
+
+    def _k_wb(self, v):
+        self.mocks.add("WB TEMP")
+        self.render()
+
+    def _draw_hist(self):
+        pm = QPixmap(max(self.hist.width(), 60), self.hist.height())
+        pm.fill(QColor(FIELD))
+        p = QPainter(pm)
+        rng = random.Random(7)
+        h = pm.height()
+        for i in range(24):
+            bh = rng.randint(4, h - 6)
+            x0 = 4 + i * (pm.width() - 8) / 24
+            x1 = 4 + (i + 1) * (pm.width() - 8) / 24 - 2
+            p.fillRect(int(x0), h - bh, int(x1 - x0), bh - 2,
+                       QColor("#2f6a58"))
+        p.end()
+        self.hist.setPixmap(pm)
+
+    def _set_ui(self, mode):
+        self.ui_mode = mode
+        pro = mode == "pro"
+        self.btn_simple.setChecked(not pro)
+        self.btn_pro.setChecked(pro)
+        self.dock_spec.setWindowTitle("Specimen" if not pro else "Specimen")
+        self.left_extra.setVisible(pro)
+        self.simple_zoom.setVisible(not pro)
+        self.simple_bar_w.setVisible(not pro)
+        self.console_w.setVisible(pro)
+        self.dock_cap.setVisible(pro)
+        self.dock_tools.setVisible(pro)
+        self.btn_simple.setText("Simple")
+        self.btn_pro.setText("Pro")
+        self.render()
+
+    def _open_simple_captures(self):
+        SimpleCaptures(self, self).exec()
+
+    # -------------------------------------------------- scan animation
+
+    def _simple_scan(self):
+        if self._scan_fx >= 0:
+            self._scan_fx = -1
+            self.view.update()
+            self.btn_scan_simple.setText("Start Scan")
+            self.btn_scan_simple.setObjectName("primary")
+            self.btn_scan_simple.style().unpolish(self.btn_scan_simple)
+            self.btn_scan_simple.style().polish(self.btn_scan_simple)
+            self.statusBar().showMessage("Scan cancelled")
+            return
+        self._scan_fx = 0.0
+        self._scan_pct = 0
+        self.btn_scan_simple.setText("Stop Scan")
+        self.btn_scan_simple.setObjectName("stop")
+        self.btn_scan_simple.style().unpolish(self.btn_scan_simple)
+        self.btn_scan_simple.style().polish(self.btn_scan_simple)
+        QTimer.singleShot(50, self._scan_anim_tick)
+
+    def _scan_anim_tick(self):
+        if self._scan_fx < 0:
+            return
+        self._scan_fx += 0.04
+        if self._scan_fx >= 1.0:
+            self._scan_fx = -1
+            self.view.update()
+            self.btn_scan_simple.setText("Start Scan")
+            self.btn_scan_simple.setObjectName("primary")
+            self.btn_scan_simple.style().unpolish(self.btn_scan_simple)
+            self.btn_scan_simple.style().polish(self.btn_scan_simple)
+            self.statusBar().showMessage(
+                "Scan complete — open Captures to view results")
+            return
+        self._scan_pct = int(self._scan_fx * 100)
+        self.view.update()
+        self.statusBar().showMessage(
+            f"Scanning slide… {self._scan_pct}%   (mock scan)")
+        QTimer.singleShot(50, self._scan_anim_tick)
+
+    def _toggle_lamp(self):
+        self.state["lamp"] = not self.state["lamp"]
+        self.lamp_btn.setChecked(self.state["lamp"])
+        self.lamp_btn.setText("LAMP: ON" if self.state["lamp"]
+                              else "LAMP: OFF")
+        self.render()
+
+    def _center(self):
+        W, H = self._world()
+        self.state["stage_x"] = W / 2
+        self.state["stage_y"] = H / 2
+        self._sync_stage()
+        self.render()
+
+    # ------------------------------------------------------------- scan
+
+    def _toggle_scan(self):
+        self.scanning = not self.scanning
+        if self.scanning:
+            self.scan_btn.setText("STOP")
+            self.scan_btn.setObjectName("stop")
+            self.scan_btn.style().unpolish(self.scan_btn)
+            self.scan_btn.style().polish(self.scan_btn)
+            self.scan_step_i = 0
+            QTimer.singleShot(60, self._scan_tick)
+        else:
+            self.scan_btn.setText("AUTO SCAN")
+            self.scan_btn.setObjectName("quiet")
+            self.scan_btn.style().unpolish(self.scan_btn)
+            self.scan_btn.style().polish(self.scan_btn)
+
+    def _scan_tick(self):
+        if not self.scanning:
+            return
+        mag = self.state["mag"]
+        W, H = self._world()
+        fov_w = M.SCAN_FOV[mag] * W if self.mode == "scan" else 0
+        row_h = fov_w * 1.4 * 0.85
+        step = fov_w * 0.85
+        cols = max(1, int(W / step))
+        rows = max(1, int(H / row_h))
+        i = self.scan_step_i
+        col, row = i % cols, i // cols
+        x = min((col + 0.5) * step, W)
+        y = min((row + 0.5) * row_h, H)
+        if row % 2 == 1:
+            x = W - x
+        self.state["stage_x"] = x
+        self.state["stage_y"] = y
+        self._sync_stage()
+        self.render()
+        self.scan_step_i += 1
+        if self.scan_step_i >= cols * rows:
+            self._toggle_scan()
+        else:
+            QTimer.singleShot(60, self._scan_tick)
+
+    # ------------------------------------------------------------- capture
+
+    def _capture(self):
+        st = dict(self.state)
+        label = (f"{self.scan_files[self.scan_i][0]} · "
+                 f"{self.state['mag']}x · #{len(self.captures) + 1}")
+        self.captures.append((label, st, ("scan", self.scan_img)))
+        if len(self.captures) == 1:
+            self.cap_list.clear()
+        self.cap_list.addItem(label)
+        self.cap_list.scrollToBottom()
+
+    def _open_capture(self):
+        row = self.cap_list.currentRow()
+        if row < 0 or row >= len(self.captures):
+            return
+        label, st, payload = self.captures[row]
+        CaptureDialog(self, label, st, payload).exec()
+
+    def _clear_captures(self):
+        self.captures.clear()
+        self.cap_list.clear()
+        self.cap_list.addItem("  No captures yet — press Capture Image")
+
+    # ------------------------------------------------------------- render
+
+    def render(self):
+        st = self.state
+        if self.scan_img is not None:
+            vw = max(self.view.viewport().width(), 64)
+            vh = max(self.view.viewport().height(), 64)
+            qimg = render_scan_frame(self.scan_img, st, self.zoom, vw, vh)
+            self.view.set_frame(qimg)
+            fov_txt = f"{M.SCAN_FOV[st['mag']] * 100:.0f}% of frame"
+        else:
+            fov_txt = ""
+        self.mini.update()
+        ztxt = f"  ·  {self.zoom:.1f}x dig" if self.zoom != 1.0 else ""
+        self.mag_label.setText(f"{st['mag']}x  ·  {fov_txt}{ztxt}")
+        Wd, Hd = self._world()
+        sy_sign = -1.0 if self.invert_y else 1.0
+        if self.stage_origin == "center":
+            sx = st["stage_x"] - Wd / 2
+            sy = sy_sign * (st["stage_y"] - Hd / 2)
+            pos = f"X {sx:+.0f}  Y {sy:+.0f}"
+        else:
+            pos = (f"X {st['stage_x']:.0f}  "
+                   f"Y {Hd / 2 + sy_sign * (st['stage_y'] - Hd / 2):.0f}")
+        self.state_lbl.setText(
+            f"{st.get('img_mode', 'bf').upper()} · "
+            f"Light {st['light']:.0f}% · {pos}")
+        self.stage_lbl.setText(pos)
+        slide_name = (self.scan_files[self.scan_i][0]
+                      if self.scan_files else "—")
+        msg = (f"Objective {st['mag']}x   |   Focus "
+               f"{st['focus'] * 100:.0f}%   |   Light {st['light']:.0f}%   "
+               f"|   Lamp {'ON' if st['lamp'] else 'OFF'}   |   Mode: "
+               f"{st.get('img_mode', 'bf').upper()}   |   Slide: "
+               f"{slide_name}   |   "
+               + ("SCANNING…" if self.scanning else
+                  "Drag slide map or viewport to move stage · "
+                  "Scroll to zoom"))
+        if self.mocks:
+            msg += "   |   " + ", ".join(sorted(self.mocks))
+        self.statusBar().showMessage(msg)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    ScopeApp().show()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

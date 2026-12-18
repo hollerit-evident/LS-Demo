@@ -1,14 +1,17 @@
 # LS-Demo
 
 A virtual light microscope simulator for life-science demos, built with
-Python + CustomTkinter (dark, modern UI).
+Python + PySide6 (dark, dockable-panel UI).
 
 ## Run
 
 ```sh
-pip install customtkinter pillow
+pip install PySide6 customtkinter pillow
 python main.py
 ```
+
+(`customtkinter` is only needed because `microscope_qt.py` reuses helpers
+from the legacy `microscope.py` module.)
 
 ## Features
 
@@ -25,7 +28,8 @@ python main.py
 
 ## Files
 
-- `main.py` — entry point
-- `microscope.py` — the simulator
+- `main.py` — entry point (PySide6 app)
+- `microscope_qt.py` — the PySide6 simulator (dockable panels, scroll areas)
+- `microscope.py` — legacy tkinter version; shared constants/helpers only
 - `image-of-the-year/` — scan slide images
 - `evident-logo-kit-2025-v1/` — branding assets
