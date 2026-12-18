@@ -122,6 +122,10 @@ def render_scan_frame(img, st, zoom, w, h):
     frac = M.SCAN_FOV.get(st["mag"], 0.5) / zoom
     fov_w = frac * Wd
     fov_h = fov_w * h / w if w > 0 else fov_w
+    # widest objective: contain-fit so the whole slide is visible
+    if st["mag"] == 4 and zoom <= 1.0:
+        fov_w = max(Wd, Hd * w / h)
+        fov_h = fov_w * h / w
     if fov_w < Wd:
         cx = M.clamp(st["stage_x"], fov_w / 2, Wd - fov_w / 2)
     else:
@@ -340,6 +344,8 @@ class Minimap(QWidget):
             ox, oy = (w - tw) // 2, (h - th) // 2
             p.drawPixmap(ox, oy, app.scan_thumb)
             fw = M.SCAN_FOV[st["mag"]] * W / app.zoom
+            if st["mag"] == 4 and app.zoom <= 1.0:
+                fw = max(W, H * w / h)
         else:
             ox = oy = 0
             tw, th = w, h
@@ -465,6 +471,17 @@ class Viewport(QGraphicsView):
         w, h = self.width(), self.height()
         st = app.state
         if not self.show_overlay:
+            p.end()
+            return
+        if app.scan_img is None:
+            p.setPen(QColor(DIM))
+            p.setFont(QFont("Segoe UI", 16, QFont.DemiBold))
+            p.drawText(QRectF(0, 0, w, h / 2), Qt.AlignCenter,
+                       "No slide loaded")
+            p.setFont(F_CAP)
+            p.setPen(QColor(FAINT))
+            p.drawText(QRectF(0, h / 2, w, 40), Qt.AlignCenter,
+                       "Press 'Start Scan' to begin")
             p.end()
             return
         if app.scan_img is not None:
@@ -647,7 +664,7 @@ class ScopeApp(QMainWindow):
         self._scan_pct = 0
 
         self.state = dict(stage_x=M.WORLD_W / 2, stage_y=M.WORLD_H / 2,
-                          mag=10, focus=0.5, light=100.0, lamp=True,
+                          mag=4, focus=0.5, light=100.0, lamp=True,
                           img_mode="bf")
         self.focus_base = 0.5
         self.fine_val = 1.0
@@ -1687,7 +1704,8 @@ class ScopeApp(QMainWindow):
             vw = max(self.view.viewport().width(), 64)
             vh = max(self.view.viewport().height(), 64)
             qimg = render_scan_frame(self.scan_img, st, self.zoom, vw, vh)
-            fov_txt = f"{M.SCAN_FOV[st['mag']] * 100:.0f}% of frame"
+            fov_txt = ("Full frame" if st["mag"] == 4 and self.zoom <= 1.0
+                       else f"{M.SCAN_FOV[st['mag']] * 100:.0f}% of frame")
         else:
             vw = max(self.view.viewport().width(), 64)
             vh = max(self.view.viewport().height(), 64)
