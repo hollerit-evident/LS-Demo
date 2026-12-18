@@ -733,7 +733,7 @@ class ScopeApp(QMainWindow):
         self.tabifyDockWidget(self.dock_cap, self.dock_tools)
         self.dock_tools.raise_()
         self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_ctrl)
-        self.resizeDocks([self.dock_spec], [280], Qt.Horizontal)
+        self.resizeDocks([self.dock_spec], [320], Qt.Horizontal)
         self.resizeDocks([self.dock_ctrl], [170], Qt.Vertical)
 
     # -- scroll-area helper ----------------------------------------------
@@ -741,7 +741,8 @@ class ScopeApp(QMainWindow):
         sa = QScrollArea()
         sa.setWidgetResizable(True)
         sa.setFrameShape(QFrame.NoFrame)
-        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # let content shrink to the dock width; scroll only if it can't
+        widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         sa.setWidget(widget)
         return sa
 
@@ -867,19 +868,22 @@ class ScopeApp(QMainWindow):
         t.setFont(F_SMALL)
         t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
         el.addWidget(t)
-        modef = QHBoxLayout()
+        modef = QGridLayout()
+        modef.setSpacing(2)
         self.mode_btns = {}
         mg = QButtonGroup(self.left_extra)
         mg.setExclusive(True)
-        for txt, m in (("BF", "bf"), ("DIC", "dic"), ("POL", "pol"),
-                       ("PC", "pc"), ("FITC", "fitc"), ("DAPI", "dapi"),
-                       ("TRITC", "tritc")):
+        for i, (txt, m) in enumerate((("BF", "bf"), ("DIC", "dic"),
+                                      ("POL", "pol"), ("PC", "pc"),
+                                      ("FITC", "fitc"), ("DAPI", "dapi"),
+                                      ("TRITC", "tritc"))):
             b = QPushButton(txt)
             b.setCheckable(True)
             b.setFixedHeight(30)
+            b.setFont(F_SMALL)
             mg.addButton(b)
             b.clicked.connect(lambda _=False, mm=m: self._set_img_mode(mm))
-            modef.addWidget(b)
+            modef.addWidget(b, i // 4, i % 4)
             self.mode_btns[m] = b
         self.mode_btns["bf"].setChecked(True)
         el.addLayout(modef)
@@ -918,7 +922,7 @@ class ScopeApp(QMainWindow):
             b.setFont(F_SMALL)
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
-            ext.addWidget(b, i // 6, i % 6)
+            ext.addWidget(b, i // 4, i % 4)
         el.addLayout(ext)
 
         t = QLabel("AI & Cloud")
@@ -945,7 +949,7 @@ class ScopeApp(QMainWindow):
                 f" color: white; }}")
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
-            ai.addWidget(b, i // 6, i % 6)
+            ai.addWidget(b, i // 4, i % 4)
         el.addLayout(ai)
 
         t = QLabel("Illumination & Stage")
