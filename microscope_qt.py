@@ -1655,12 +1655,14 @@ class ScopeApp(QMainWindow):
         # a grid of positions and "stitches" each tile
         if getattr(self, "_mosaic", None):
             self._mosaic = None
+            self._scan_fx = -1
             self._reset_scan_btns()
             self._center()
             self.render()
             self.statusBar().showMessage("Mosaic scan cancelled")
             return
         self._acquire_slide()
+        self._scan_fx = 0.0          # mask image until tiles acquire
         W, H = self._world()
         cols, rows = 3, 2
         xs = [(i + 0.5) * W / cols for i in range(cols)]
@@ -1689,6 +1691,7 @@ class ScopeApp(QMainWindow):
         i = m["i"]
         if i >= n:
             self._mosaic = None
+            self._scan_fx = -1
             self._reset_scan_btns()
             self._center()
             self.render()
@@ -1712,6 +1715,10 @@ class ScopeApp(QMainWindow):
                 m["phase"] = "move"
                 m["t"] = 0.0
                 m["sx"], m["sy"] = tx, ty
+        # reveal image progressively: each dwell uncovers its share of
+        # the scan-and-stitch tile mask
+        frac = m["t"] if m["phase"] == "dwell" else 0.0
+        self._scan_fx = (i + frac) / n
         self._sync_stage()
         self.render()
         self.statusBar().showMessage(
