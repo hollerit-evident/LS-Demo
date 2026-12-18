@@ -634,8 +634,9 @@ class ScopeApp(QMainWindow):
         self.img_logo_sm = _find_logo(
             "evident-logo-secondary-rgb-rev.png")
 
-        if self.scan_files:
-            self._load_scan()
+        # start on an empty slide; the scan button reveals the selected
+        # scan (default: EMEA Winner)
+        self._pick_default_slide()
         W0, H0 = self._world()
         self.state["stage_x"] = W0 / 2
         self.state["stage_y"] = H0 / 2
@@ -649,8 +650,33 @@ class ScopeApp(QMainWindow):
     # ------------------------------------------------------------- helpers
 
     def _world(self):
-        return self.scan_img.size if self.scan_img is not None \
-            else (M.WORLD_W, M.WORLD_H)
+        if self.scan_img is not None:
+            return self.scan_img.size
+        if self.scan_files:
+            return self._pending_size()
+        return (M.WORLD_W, M.WORLD_H)
+
+    def _pending_size(self):
+        """Pixel dims the selected scan will have once loaded (no pixels
+        read — Image.open is lazy)."""
+        path = self.scan_files[self.scan_i][1]
+        if getattr(self, "_pend", None) is None or self._pend[0] != path:
+            with Image.open(path) as im:
+                w, h = im.size
+            s = min(1.0, 2560 / max(w, h))
+            self._pend = (path, (max(2, int(w * s)), max(2, int(h * s))))
+        return self._pend[1]
+
+    def _pick_default_slide(self):
+        """Select the EMEA Winner scan without loading its pixels."""
+        idx = 0
+        for i, (label, _p) in enumerate(self.scan_files):
+            if "emea" in label.lower():
+                idx = i
+                break
+        self.scan_i = idx
+        self.slide_idx = idx
+        self._pend = None
 
     def _load_scan(self):
         path = self.scan_files[self.scan_i][1]
@@ -767,6 +793,9 @@ class ScopeApp(QMainWindow):
             self.slide_list.addItem(f"◈ {label}  ·  scan")
         self.slide_list.setCurrentRow(0)
         self.slide_list.currentRowChanged.connect(self._on_slide_row)
+        self.slide_list.blockSignals(True)
+        self.slide_list.setCurrentRow(self.slide_idx)
+        self.slide_list.blockSignals(False)
         lay.addWidget(self.slide_list, 1)
 
         self.slide_info = QLabel("")
@@ -1205,6 +1234,7 @@ class ScopeApp(QMainWindow):
             return
         self.slide_idx = row
         self.scan_i = row
+        self._pend = None
         self.state["focus"] = 0.5
         self.focus_base = 0.5
         self.fine_val = 1.0
@@ -1220,9 +1250,15 @@ class ScopeApp(QMainWindow):
     def _update_slide_info(self):
         if self.scan_files:
             label, path = self.scan_files[self.scan_i]
-            self.slide_info.setText(
-                f"{label}\nImage of the Year winner\n"
-                f"{os.path.basename(path)}")
+            if self.scan_img is None:
+                self.slide_info.setText(
+                    f"{label}\nImage of the Year winner\n"
+                    f"{os.path.basename(path)}\n\n"
+                    "Empty slide — press Start Scan to acquire")
+            else:
+                self.slide_info.setText(
+                    f"{label}\nImage of the Year winner\n"
+                    f"{os.path.basename(path)}")
 
     def _set_mag(self, m):
         self.state["mag"] = m
@@ -1440,15 +1476,25 @@ class ScopeApp(QMainWindow):
 
     # -------------------------------------------------- scan animation
 
+    def _reset_scan_btns(self):
+        self.btn_scan_simple.setText("Start Scan")
+        self.btn_scan_simple.setObjectName("primary")
+        self.btn_scan_simple.style().unpolish(self.btn_scan_simple)
+        self.btn_scan_simple.style().polish(self.btn_scan_simple)
+        self.scan_btn.setText("AUTO SCAN")
+        self.scan_btn.setObjectName("quiet")
+        self.scan_btn.style().unpolish(self.scan_btn)
+        self.scan_btn.style().polish(self.scan_btn)
+
+    def _cancel_mock_scan(self):
+        self._scan_fx = -1
+        self.view.update()
+        self._reset_scan_btns()
+        self.statusBar().showMessage("Scan cancelled")
+
     def _simple_scan(self):
         if self._scan_fx >= 0:
-            self._scan_fx = -1
-            self.view.update()
-            self.btn_scan_simple.setText("Start Scan")
-            self.btn_scan_simple.setObjectName("primary")
-            self.btn_scan_simple.style().unpolish(self.btn_scan_simple)
-            self.btn_scan_simple.style().polish(self.btn_scan_simple)
-            self.statusBar().showMessage("Scan cancelled")
+            self._cancel_mock_scan()
             return
         self._scan_fx = 0.0
         self._scan_pct = 0
@@ -1465,18 +1511,29 @@ class ScopeApp(QMainWindow):
         if self._scan_fx >= 1.0:
             self._scan_fx = -1
             self.view.update()
-            self.btn_scan_simple.setText("Start Scan")
-            self.btn_scan_simple.setObjectName("primary")
-            self.btn_scan_simple.style().unpolish(self.btn_scan_simple)
-            self.btn_scan_simple.style().polish(self.btn_scan_simple)
-            self.statusBar().showMessage(
-                "Scan complete — open Captures to view results")
+            self._reset_scan_btns()
+            self._finish_mock_scan()
             return
         self._scan_pct = int(self._scan_fx * 100)
         self.view.update()
         self.statusBar().showMessage(
             f"Scanning slide… {self._scan_pct}%   (mock scan)")
         QTimer.singleShot(50, self._scan_anim_tick)
+
+    def _finish_mock_scan(self):
+        """Mock scan done — acquire the selected slide if none is loaded."""
+        if self.scan_img is None and self.scan_files:
+            self._load_scan()
+            W, H = self._world()
+            self.state["stage_x"] = W / 2
+            self.state["stage_y"] = H / 2
+            self._sync_knobs()
+            self._update_slide_info()
+            self.render()
+            self.statusBar().showMessage(
+                f"Scan complete — {self.scan_files[self.scan_i][0]} loaded")
+        else:
+            self.statusBar().showMessage("Scan complete")
 
     def _style_lamp_btn(self):
         on = self.state["lamp"]
@@ -1508,6 +1565,20 @@ class ScopeApp(QMainWindow):
     # ------------------------------------------------------------- scan
 
     def _toggle_scan(self):
+        # empty slide: use the mock scan animation, which acquires the
+        # selected slide on completion
+        if self.scan_img is None:
+            if self._scan_fx >= 0:
+                self._cancel_mock_scan()
+            else:
+                self._scan_fx = 0.0
+                self._scan_pct = 0
+                self.scan_btn.setText("STOP")
+                self.scan_btn.setObjectName("stop")
+                self.scan_btn.style().unpolish(self.scan_btn)
+                self.scan_btn.style().polish(self.scan_btn)
+                QTimer.singleShot(50, self._scan_anim_tick)
+            return
         self.scanning = not self.scanning
         if self.scanning:
             self.scan_btn.setText("STOP")
@@ -1551,6 +1622,10 @@ class ScopeApp(QMainWindow):
     # ------------------------------------------------------------- capture
 
     def _capture(self):
+        if self.scan_img is None:
+            self.statusBar().showMessage(
+                "No slide loaded — run a scan first")
+            return
         st = dict(self.state)
         label = (f"{self.scan_files[self.scan_i][0]} · "
                  f"{self.state['mag']}x · #{len(self.captures) + 1}")
@@ -1580,10 +1655,14 @@ class ScopeApp(QMainWindow):
             vw = max(self.view.viewport().width(), 64)
             vh = max(self.view.viewport().height(), 64)
             qimg = render_scan_frame(self.scan_img, st, self.zoom, vw, vh)
-            self.view.set_frame(qimg)
             fov_txt = f"{M.SCAN_FOV[st['mag']] * 100:.0f}% of frame"
         else:
+            vw = max(self.view.viewport().width(), 64)
+            vh = max(self.view.viewport().height(), 64)
+            qimg = QImage(vw, vh, QImage.Format_RGB32)
+            qimg.fill(QColor(VIEW_BG))
             fov_txt = ""
+        self.view.set_frame(qimg)
         self.mini.update()
         ztxt = f"  ·  {self.zoom:.1f}x dig" if self.zoom != 1.0 else ""
         self.mag_label.setText(f"{st['mag']}x  ·  {fov_txt}{ztxt}")
@@ -1607,9 +1686,11 @@ class ScopeApp(QMainWindow):
                f"|   Lamp {'ON' if st['lamp'] else 'OFF'}   |   Mode: "
                f"{st.get('img_mode', 'bf').upper()}   |   Slide: "
                f"{slide_name}   |   "
-               + ("SCANNING…" if self.scanning else
-                  "Drag slide map or viewport to move stage · "
-                  "Scroll to zoom"))
+               + ("SCANNING…" if self.scanning or self._scan_fx >= 0 else
+                  ("No slide loaded — press a scan button to acquire"
+                   if self.scan_img is None else
+                   "Drag slide map or viewport to move stage · "
+                   "Scroll to zoom")))
         if self.mocks:
             msg += "   |   " + ", ".join(sorted(self.mocks))
         self.statusBar().showMessage(msg)
