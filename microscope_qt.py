@@ -26,19 +26,19 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
                                QSizePolicy, QButtonGroup)
 
 # palettes — chrome themes; the viewport/minimap stay dark (viewfinder)
-DARK = dict(BG="#10141b", PANEL="#171c26", ELEV="#1f2632", EDGE="#2b3442",
-            FG="#edf1f7", DIM="#98a2b3", FAINT="#5f6a7d", ACCENT="#3d8bff",
-            ACCENT_DIM="#1d3d66", ACCENT_HOVER="#2a63b8", AMBER="#e8b45a",
-            RED="#ff453a", HDR="#0c0f15", BTN="#242c3b", BTN2="#1f2735",
-            BTN3="#1b2331", FIELD="#12151b", ON_ACCENT="#04121f",
-            VIEW_BG="#05070a", AIBG="#233247", AIFG="#8fb8e8",
+DARK = dict(BG="#0d1117", PANEL="#141a22", ELEV="#1b232e", EDGE="#2a3442",
+            FG="#e8eef4", DIM="#8b98a8", FAINT="#5a6675", ACCENT="#3fd9c8",
+            ACCENT_DIM="#0f4a44", ACCENT_HOVER="#62e6d6", AMBER="#e8b45a",
+            RED="#ff453a", HDR="#0a0e13", BTN="#1e2632", BTN2="#1a212c",
+            BTN3="#161d27", FIELD="#0e1319", ON_ACCENT="#03211d",
+            VIEW_BG="#05070a", AIBG="#16302c", AIFG="#8fe6d8",
             LAMPON="#3d2f16", LAMPEDGE="#6b5322")
-LIGHT = dict(BG="#f5f5f7", PANEL="#ffffff", ELEV="#e8e8ed", EDGE="#d1d1d6",
-             FG="#1d1d1f", DIM="#6e6e73", FAINT="#aeaeb2", ACCENT="#0071e3",
-             ACCENT_DIM="#d6e4ff", ACCENT_HOVER="#409cff", AMBER="#b25e00",
-             RED="#ff3b30", HDR="#ececf0", BTN="#e9e9eb", BTN2="#dedee2",
-             BTN3="#f0f0f2", FIELD="#ffffff", ON_ACCENT="#ffffff",
-             VIEW_BG="#05070a", AIBG="#e3edfb", AIFG="#174ea6",
+LIGHT = dict(BG="#f2f4f6", PANEL="#ffffff", ELEV="#e6e9ec", EDGE="#cfd4d9",
+             FG="#1c2530", DIM="#5d6a78", FAINT="#9aa5b1", ACCENT="#0d9488",
+             ACCENT_DIM="#b9ebe4", ACCENT_HOVER="#0f766e", AMBER="#9a5b00",
+             RED="#d70015", HDR="#e4e7ea", BTN="#e2e5e9", BTN2="#d8dce1",
+             BTN3="#eef0f3", FIELD="#ffffff", ON_ACCENT="#ffffff",
+             VIEW_BG="#05070a", AIBG="#e0f5f2", AIFG="#0f6f66",
              LAMPON="#f5e6c8", LAMPEDGE="#d9b36a")
 PALETTES = {"dark": DARK, "light": LIGHT}
 
@@ -64,33 +64,43 @@ QLabel#tele {{ color: {p['DIM']}; }}
 QLabel#accentval {{ color: {p['ACCENT']}; }}
 QLabel#hintlbl {{ color: {p['FAINT']}; }}
 QWidget#hdrbar {{ background: {p['HDR']}; }}
-QPushButton {{ background: {p['BTN']}; color: {p['FG']}; border: none;
-    border-radius: 7px; padding: 6px 12px; font-weight: 600; }}
-QPushButton:hover {{ background: {p['ACCENT_HOVER']}; }}
-QPushButton:pressed {{ background: {p['ACCENT']}; color: {p['ON_ACCENT']}; }}
-QPushButton:checked {{ background: {p['ACCENT_HOVER']}; color: #fff;
+QPushButton {{ background: {p['BTN']}; color: {p['FG']};
+    border: 1px solid {p['EDGE']}; border-radius: 5px;
+    padding: 6px 12px; font-weight: 600; }}
+QPushButton:hover {{ background: {p['ACCENT_HOVER']}; color: #04201c;
+    border-color: {p['ACCENT']}; }}
+QPushButton:pressed {{ background: {p['ACCENT']}; color: {p['ON_ACCENT']};
+    border-color: {p['ACCENT']}; }}
+QPushButton:checked {{ background: {p['ACCENT']}; color: {p['ON_ACCENT']};
     border: 1px solid {p['ACCENT']}; }}
-QPushButton:disabled {{ color: {p['FAINT']}; background: {p['BTN3']}; }}
-QPushButton#primary {{ background: {p['ACCENT']}; color: {p['ON_ACCENT']}; }}
-QPushButton#primary:hover {{ background: {p['ACCENT_HOVER']}; }}
-QPushButton#stop {{ background: {p['RED']}; color: #fff; }}
-QPushButton#accentdim {{ background: {p['ACCENT_DIM']}; color: {p['FG']}; }}
+QPushButton:disabled {{ color: {p['FAINT']}; background: {p['BTN3']};
+    border-color: {p['EDGE']}; }}
+QPushButton#primary {{ background: {p['ACCENT']}; color: {p['ON_ACCENT']};
+    border-color: {p['ACCENT']}; }}
+QPushButton#primary:hover {{ background: {p['ACCENT_HOVER']};
+    color: #04201c; }}
+QPushButton#stop {{ background: {p['RED']}; color: #fff;
+    border-color: {p['RED']}; }}
+QPushButton#accentdim {{ background: {p['ACCENT_DIM']}; color: {p['FG']};
+    border-color: {p['ACCENT_DIM']}; }}
 QPushButton#quiet {{ background: {p['BTN2']}; color: {p['DIM']}; }}
 QPushButton#faint {{ background: {p['BTN3']}; color: {p['FAINT']}; }}
 QPushButton#aibtn {{ background: {p['AIBG']}; color: {p['AIFG']};
-    border: none; border-radius: 6px; padding: 4px; font-size: 8pt;
-    font-weight: 600; }}
-QPushButton#aibtn:hover {{ background: {p['ACCENT_HOVER']}; color: #fff; }}
-QPushButton#aibtn:checked {{ background: {p['ACCENT_HOVER']}; color: #fff;
-    border: 1px solid {p['ACCENT']}; }}
+    border: 1px solid {p['EDGE']}; border-radius: 5px; padding: 4px;
+    font-size: 8pt; font-weight: 600; }}
+QPushButton#aibtn:hover {{ background: {p['ACCENT_HOVER']}; color: #04201c;
+    border-color: {p['ACCENT']}; }}
+QPushButton#aibtn:checked {{ background: {p['ACCENT']};
+    color: {p['ON_ACCENT']}; border-color: {p['ACCENT']}; }}
 QToolButton {{ background: {p['BTN2']}; color: {p['FG']}; border: none;
     border-radius: 6px; font-weight: 700; }}
 QToolButton:hover {{ background: {p['ACCENT_HOVER']}; }}
 QToolButton:disabled {{ color: {p['FAINT']}; }}
 QSlider::groove:horizontal {{ background: {p['ELEV']}; height: 6px;
     border-radius: 3px; }}
-QSlider::handle:horizontal {{ background: {p['FG']}; width: 14px;
-    margin: -5px 0; border-radius: 7px; }}
+QSlider::handle:horizontal {{ background: {p['ACCENT']}; width: 14px;
+    margin: -5px 0; border-radius: 7px;
+    border: 1px solid {p['EDGE']}; }}
 QSlider::sub-page:horizontal {{ background: {p['ACCENT_DIM']};
     border-radius: 3px; }}
 QLineEdit {{ background: {p['FIELD']}; color: {p['ACCENT']};
@@ -99,8 +109,8 @@ QListWidget {{ background: {p['FIELD']}; color: {p['FG']}; border: none;
     border-radius: 8px; padding: 4px; }}
 QListWidget::item:selected {{ background: {p['ACCENT_DIM']}; color: {p['FG']}; }}
 QDockWidget {{ color: {p['DIM']}; font-weight: 600; }}
-QDockWidget::title {{ background: {p['PANEL']}; padding: 6px 10px;
-    border-radius: 6px; }}
+QDockWidget::title {{ background: {p['HDR']}; color: {p['DIM']};
+    padding: 7px 10px; border-bottom: 1px solid {p['EDGE']}; }}
 QDockWidget::close-button, QDockWidget::float-button {{
     background: transparent; border: none; padding: 2px 6px; }}
 QDockWidget::close-button:hover, QDockWidget::float-button:hover {{
@@ -508,10 +518,10 @@ class Viewport(QGraphicsView):
             return
         if app.scan_img is not None:
             ccx, ccy = w / 2, h / 2
-            p.setPen(QPen(QColor("#1f5a4a"), 1))
+            p.setPen(QPen(QColor("#1a5a52"), 1))
             p.drawLine(0, int(ccy), w, int(ccy))
             p.drawLine(int(ccx), 0, int(ccx), h)
-            p.setPen(QPen(QColor("#1f5a4a"), 1.4))
+            p.setPen(QPen(QColor("#1a5a52"), 1.4))
             p.drawEllipse(QRectF(ccx - 18, ccy - 18, 36, 36))
             # scale bar
             Wd, _Hd = app.scan_img.size
@@ -525,13 +535,13 @@ class Viewport(QGraphicsView):
                           M.SCALE_STEPS[-1])
             bw = length * world_px_per_um * scale
             bx, by = w - bw - 18, h - 26
-            p.setPen(QPen(QColor("#e8f0ea"), 2))
+            p.setPen(QPen(QColor("#d8f5ef"), 2))
             p.drawLine(int(bx), int(by), int(bx + bw), int(by))
             p.drawLine(int(bx), int(by - 4), int(bx), int(by + 4))
             p.drawLine(int(bx + bw), int(by - 4), int(bx + bw),
                        int(by + 4))
             p.setFont(F_SMALL)
-            p.setPen(QColor("#9fd8c0"))
+            p.setPen(QColor("#6fd8c8"))
             p.drawText(int(bx + bw / 2 - 12), int(by - 10),
                        f"{length} µm")
             if st["mag"] == 100:
@@ -823,7 +833,7 @@ class ScopeApp(QMainWindow):
             lm.setPixmap(self.img_logo.scaled(
                 120, 25, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             hl.addWidget(lm)
-        title = QLabel("Virtual Microscope")
+        title = QLabel("VIRTUAL MICROSCOPE")
         title.setFont(F_HEAD)
         hl.addWidget(title)
         hl.addStretch(1)
@@ -928,7 +938,7 @@ class ScopeApp(QMainWindow):
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(4)
 
-        t = QLabel("Scan Slides")
+        t = QLabel("SCAN SLIDES")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         lay.addWidget(t)
@@ -952,7 +962,7 @@ class ScopeApp(QMainWindow):
         self.slide_info.setWordWrap(True)
         lay.addWidget(self.slide_info)
 
-        t = QLabel("Slide Map")
+        t = QLabel("SLIDE MAP")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         lay.addWidget(t)
@@ -977,7 +987,7 @@ class ScopeApp(QMainWindow):
         szl = QVBoxLayout(self.simple_zoom)
         szl.setContentsMargins(0, 6, 0, 0)
         szl.setSpacing(4)
-        t = QLabel("Zoom & Stage")
+        t = QLabel("ZOOM & STAGE")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         szl.addWidget(t)
@@ -1042,7 +1052,7 @@ class ScopeApp(QMainWindow):
         el.setContentsMargins(0, 6, 0, 0)
         el.setSpacing(4)
 
-        t = QLabel("Imaging Mode")
+        t = QLabel("IMAGING MODE")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         el.addWidget(t)
@@ -1066,7 +1076,7 @@ class ScopeApp(QMainWindow):
         self.mode_btns["bf"].setChecked(True)
         el.addLayout(modef)
 
-        t = QLabel("Advanced")
+        t = QLabel("ADVANCED")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         el.addWidget(t)
@@ -1084,7 +1094,7 @@ class ScopeApp(QMainWindow):
             self._mock_btns[name] = b
         el.addLayout(adv)
 
-        t = QLabel("More Tools")
+        t = QLabel("MORE TOOLS")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         el.addWidget(t)
@@ -1105,7 +1115,7 @@ class ScopeApp(QMainWindow):
             self._mock_btns[name] = b
         el.addLayout(ext)
 
-        t = QLabel("AI & Cloud")
+        t = QLabel("AI & CLOUD")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         el.addWidget(t)
@@ -1126,7 +1136,7 @@ class ScopeApp(QMainWindow):
             self._mock_btns[name] = b
         el.addLayout(ai)
 
-        t = QLabel("Illumination & Stage")
+        t = QLabel("ILLUMINATION & STAGE")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         el.addWidget(t)
@@ -1301,7 +1311,7 @@ class ScopeApp(QMainWindow):
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(4)
 
-        t = QLabel("Histogram")
+        t = QLabel("HISTOGRAM")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         lay.addWidget(t)
@@ -1313,7 +1323,7 @@ class ScopeApp(QMainWindow):
         lay.addWidget(self.hist)
         self._draw_hist()
 
-        t = QLabel("Export")
+        t = QLabel("EXPORT")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         lay.addWidget(t)
@@ -1331,7 +1341,7 @@ class ScopeApp(QMainWindow):
         self._export_btns = exg
         lay.addLayout(ex)
 
-        t = QLabel("Presets")
+        t = QLabel("PRESETS")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         lay.addWidget(t)
@@ -1346,7 +1356,7 @@ class ScopeApp(QMainWindow):
             pf.addWidget(b)
         lay.addLayout(pf)
 
-        t = QLabel("Camera")
+        t = QLabel("CAMERA")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         lay.addWidget(t)
@@ -1356,7 +1366,7 @@ class ScopeApp(QMainWindow):
         for c in (self.ctl_exp, self.ctl_gain, self.ctl_wb):
             lay.addWidget(c)
 
-        t = QLabel("Detector")
+        t = QLabel("DETECTOR")
         t.setFont(F_SMALL)
         t.setObjectName("seclbl")
         lay.addWidget(t)
