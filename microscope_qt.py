@@ -25,78 +25,102 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
                                QGraphicsPixmapItem, QFrame,
                                QSizePolicy, QButtonGroup)
 
-# palette (matches the tk version)
-BG = "#10141b"
-PANEL = "#171c26"
-ELEV = "#1f2632"
-EDGE = "#2b3442"
-FG = "#edf1f7"
-DIM = "#98a2b3"
-FAINT = "#5f6a7d"
-ACCENT = "#3d8bff"
-ACCENT_DIM = "#1d3d66"
-ACCENT_HOVER = "#2a63b8"
-AMBER = "#e8b45a"
-RED = "#ff453a"
-HDR = "#0c0f15"
-BTN = "#242c3b"
-BTN2 = "#1f2735"
-BTN3 = "#1b2331"
-FIELD = "#12151b"
-ON_ACCENT = "#04121f"
-VIEW_BG = "#05070a"
+# palettes — chrome themes; the viewport/minimap stay dark (viewfinder)
+DARK = dict(BG="#10141b", PANEL="#171c26", ELEV="#1f2632", EDGE="#2b3442",
+            FG="#edf1f7", DIM="#98a2b3", FAINT="#5f6a7d", ACCENT="#3d8bff",
+            ACCENT_DIM="#1d3d66", ACCENT_HOVER="#2a63b8", AMBER="#e8b45a",
+            RED="#ff453a", HDR="#0c0f15", BTN="#242c3b", BTN2="#1f2735",
+            BTN3="#1b2331", FIELD="#12151b", ON_ACCENT="#04121f",
+            VIEW_BG="#05070a", AIBG="#233247", AIFG="#8fb8e8",
+            LAMPON="#3d2f16", LAMPEDGE="#6b5322")
+LIGHT = dict(BG="#f5f5f7", PANEL="#ffffff", ELEV="#e8e8ed", EDGE="#d1d1d6",
+             FG="#1d1d1f", DIM="#6e6e73", FAINT="#aeaeb2", ACCENT="#0071e3",
+             ACCENT_DIM="#d6e4ff", ACCENT_HOVER="#409cff", AMBER="#b25e00",
+             RED="#ff3b30", HDR="#ececf0", BTN="#e9e9eb", BTN2="#dedee2",
+             BTN3="#f0f0f2", FIELD="#ffffff", ON_ACCENT="#ffffff",
+             VIEW_BG="#05070a", AIBG="#e3edfb", AIFG="#174ea6",
+             LAMPON="#f5e6c8", LAMPEDGE="#d9b36a")
+PALETTES = {"dark": DARK, "light": LIGHT}
 
-SS = f"""
-QMainWindow, QWidget {{ background: {BG}; color: {FG};
+# module-level constants = dark theme (used for on-image overlays,
+# which stay dark in both themes)
+BG, PANEL, ELEV, EDGE = DARK["BG"], DARK["PANEL"], DARK["ELEV"], DARK["EDGE"]
+FG, DIM, FAINT = DARK["FG"], DARK["DIM"], DARK["FAINT"]
+ACCENT, ACCENT_DIM, ACCENT_HOVER = (DARK["ACCENT"], DARK["ACCENT_DIM"],
+                                    DARK["ACCENT_HOVER"])
+AMBER, RED, HDR = DARK["AMBER"], DARK["RED"], DARK["HDR"]
+BTN, BTN2, BTN3 = DARK["BTN"], DARK["BTN2"], DARK["BTN3"]
+FIELD, ON_ACCENT, VIEW_BG = DARK["FIELD"], DARK["ON_ACCENT"], DARK["VIEW_BG"]
+
+
+def qss(p):
+    return f"""
+QMainWindow, QWidget {{ background: {p['BG']}; color: {p['FG']};
     font-family: "Segoe UI"; font-size: 10pt; }}
 QLabel {{ background: transparent; }}
-QPushButton {{ background: {BTN}; color: {FG}; border: none;
+QLabel#seclbl {{ color: {p['DIM']}; font-weight: 600; }}
+QLabel#dimlbl {{ color: {p['DIM']}; }}
+QLabel#tele {{ color: {p['DIM']}; }}
+QLabel#accentval {{ color: {p['ACCENT']}; }}
+QLabel#hintlbl {{ color: {p['FAINT']}; }}
+QWidget#hdrbar {{ background: {p['HDR']}; }}
+QPushButton {{ background: {p['BTN']}; color: {p['FG']}; border: none;
     border-radius: 7px; padding: 6px 12px; font-weight: 600; }}
-QPushButton:hover {{ background: {ACCENT_HOVER}; }}
-QPushButton:pressed {{ background: {ACCENT}; color: {ON_ACCENT}; }}
-QPushButton:checked {{ background: {ACCENT_HOVER}; color: white;
-    border: 1px solid {ACCENT}; }}
-QPushButton:disabled {{ color: {FAINT}; background: {BTN3}; }}
-QPushButton#primary {{ background: {ACCENT}; color: {ON_ACCENT}; }}
-QPushButton#primary:hover {{ background: {ACCENT_HOVER}; }}
-QPushButton#stop {{ background: {RED}; color: #fff; }}
-QPushButton#accentdim {{ background: {ACCENT_DIM}; color: #eaf2fb; }}
-QPushButton#quiet {{ background: {BTN2}; color: {DIM}; }}
-QPushButton#faint {{ background: {BTN3}; color: #6a7488; }}
-QToolButton {{ background: {BTN2}; color: {FG}; border: none;
+QPushButton:hover {{ background: {p['ACCENT_HOVER']}; }}
+QPushButton:pressed {{ background: {p['ACCENT']}; color: {p['ON_ACCENT']}; }}
+QPushButton:checked {{ background: {p['ACCENT_HOVER']}; color: #fff;
+    border: 1px solid {p['ACCENT']}; }}
+QPushButton:disabled {{ color: {p['FAINT']}; background: {p['BTN3']}; }}
+QPushButton#primary {{ background: {p['ACCENT']}; color: {p['ON_ACCENT']}; }}
+QPushButton#primary:hover {{ background: {p['ACCENT_HOVER']}; }}
+QPushButton#stop {{ background: {p['RED']}; color: #fff; }}
+QPushButton#accentdim {{ background: {p['ACCENT_DIM']}; color: {p['FG']}; }}
+QPushButton#quiet {{ background: {p['BTN2']}; color: {p['DIM']}; }}
+QPushButton#faint {{ background: {p['BTN3']}; color: {p['FAINT']}; }}
+QPushButton#aibtn {{ background: {p['AIBG']}; color: {p['AIFG']};
+    border: none; border-radius: 6px; padding: 4px; font-size: 8pt;
+    font-weight: 600; }}
+QPushButton#aibtn:hover {{ background: {p['ACCENT_HOVER']}; color: #fff; }}
+QPushButton#aibtn:checked {{ background: {p['ACCENT_HOVER']}; color: #fff;
+    border: 1px solid {p['ACCENT']}; }}
+QToolButton {{ background: {p['BTN2']}; color: {p['FG']}; border: none;
     border-radius: 6px; font-weight: 700; }}
-QToolButton:hover {{ background: {ACCENT_HOVER}; }}
-QToolButton:disabled {{ color: {FAINT}; }}
-QSlider::groove:horizontal {{ background: {ELEV}; height: 6px;
+QToolButton:hover {{ background: {p['ACCENT_HOVER']}; }}
+QToolButton:disabled {{ color: {p['FAINT']}; }}
+QSlider::groove:horizontal {{ background: {p['ELEV']}; height: 6px;
     border-radius: 3px; }}
-QSlider::handle:horizontal {{ background: {FG}; width: 14px;
+QSlider::handle:horizontal {{ background: {p['FG']}; width: 14px;
     margin: -5px 0; border-radius: 7px; }}
-QSlider::sub-page:horizontal {{ background: {ACCENT_DIM}; border-radius: 3px; }}
-QLineEdit {{ background: {FIELD}; color: {ACCENT}; border: 1px solid {EDGE};
-    border-radius: 5px; padding: 2px 6px; }}
-QListWidget {{ background: {FIELD}; color: {FG}; border: none;
+QSlider::sub-page:horizontal {{ background: {p['ACCENT_DIM']};
+    border-radius: 3px; }}
+QLineEdit {{ background: {p['FIELD']}; color: {p['ACCENT']};
+    border: 1px solid {p['EDGE']}; border-radius: 5px; padding: 2px 6px; }}
+QListWidget {{ background: {p['FIELD']}; color: {p['FG']}; border: none;
     border-radius: 8px; padding: 4px; }}
-QListWidget::item:selected {{ background: {ACCENT_DIM}; color: #eaf2fb; }}
-QDockWidget {{ color: {DIM}; font-weight: 600; }}
-QDockWidget::title {{ background: {PANEL}; padding: 6px 10px;
+QListWidget::item:selected {{ background: {p['ACCENT_DIM']}; color: {p['FG']}; }}
+QDockWidget {{ color: {p['DIM']}; font-weight: 600; }}
+QDockWidget::title {{ background: {p['PANEL']}; padding: 6px 10px;
     border-radius: 6px; }}
 QDockWidget::close-button, QDockWidget::float-button {{
     background: transparent; border: none; padding: 2px 6px; }}
 QDockWidget::close-button:hover, QDockWidget::float-button:hover {{
-    background: {BTN2}; border-radius: 4px; }}
-QStatusBar {{ background: {HDR}; color: {DIM}; font-family: Consolas;
-    font-size: 9pt; }}
+    background: {p['BTN2']}; border-radius: 4px; }}
+QStatusBar {{ background: {p['HDR']}; color: {p['DIM']};
+    font-family: Consolas; font-size: 9pt; }}
 QScrollArea {{ border: none; background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; }}
-QScrollBar::handle:vertical {{ background: {EDGE}; border-radius: 5px;
+QScrollBar::handle:vertical {{ background: {p['EDGE']}; border-radius: 5px;
     min-height: 24px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
     background: transparent; }}
-QTabBar::tab {{ background: {BTN3}; color: {DIM}; padding: 5px 14px;
+QTabBar::tab {{ background: {p['BTN3']}; color: {p['DIM']}; padding: 5px 14px;
     border-top-left-radius: 6px; border-top-right-radius: 6px; }}
-QTabBar::tab:selected {{ background: {PANEL}; color: {FG}; }}
+QTabBar::tab:selected {{ background: {p['PANEL']}; color: {p['FG']}; }}
 """
+
+
+SS = qss(DARK)
 
 F_BODY = QFont("Segoe UI", 10)
 F_CAP = QFont("Segoe UI", 9)
@@ -193,7 +217,7 @@ class SliderCtl(QWidget):
         lay.setSpacing(2)
         t = QLabel(label)
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         lay.addWidget(t)
         row = QHBoxLayout()
         row.setSpacing(6)
@@ -203,11 +227,6 @@ class SliderCtl(QWidget):
         for b, txt in ((self.btn_minus, "−"), (self.btn_plus, "+")):
             b.setText(txt)
             b.setFixedSize(30, 30)
-            b.setStyleSheet(
-                f"QToolButton {{ background: {BTN2}; color: {FG}; "
-                f"border-radius: 8px; font-size: 13pt; font-weight: 700; }}"
-                f"QToolButton:hover {{ background: {ACCENT_HOVER}; }}"
-                f"QToolButton:disabled {{ color: {FAINT}; }}")
         row.addWidget(self.btn_minus)
         self.rep = QTimer(self)
         self.rep.setInterval(90)
@@ -226,7 +245,7 @@ class SliderCtl(QWidget):
         row.addWidget(self.btn_plus)
         self.val = QLabel()
         self.val.setFont(F_MED)
-        self.val.setStyleSheet(f"color: {ACCENT};")
+        self.val.setObjectName("accentval")
         self.val.setCursor(Qt.PointingHandCursor)
         self.val.mousePressEvent = lambda e: self._edit()
         lay.addWidget(self.val, 0, Qt.AlignHCenter)
@@ -290,9 +309,6 @@ class SliderCtl(QWidget):
             return
         self.val.hide()
         ent = QLineEdit(self._fmt(self._pct).lstrip("+"))
-        ent.setStyleSheet(
-            f"background: {FIELD}; color: {ACCENT}; border: 1px solid {EDGE};"
-            f" border-radius: 5px; padding: 2px 6px;")
         lay = self.layout()
         lay.insertWidget(lay.count() - 1, ent, 0, Qt.AlignHCenter)
         ent.setFocus()
@@ -585,12 +601,13 @@ class CaptureViewer(QWidget):
         bar = QHBoxLayout()
         self.title_lbl = QLabel("No capture selected")
         self.title_lbl.setFont(F_CAP)
-        self.title_lbl.setStyleSheet(f"color: {DIM}; padding-left: 10px;")
+        self.title_lbl.setObjectName("dimlbl")
+        self.title_lbl.setStyleSheet("padding-left: 10px;")
         bar.addWidget(self.title_lbl)
         bar.addStretch(1)
         hint = QLabel("drag to pan · scroll to zoom")
         hint.setFont(F_CAP)
-        hint.setStyleSheet(f"color: {FAINT};")
+        hint.setObjectName("hintlbl")
         bar.addWidget(hint)
         close = QPushButton("Close")
         close.setObjectName("quiet")
@@ -685,7 +702,8 @@ class ScopeApp(QMainWindow):
         self.setWindowTitle("LS-Demo Virtual Microscope")
         self.resize(1360, 860)
         self.setMinimumSize(1100, 720)
-        self.setStyleSheet(SS)
+        self._palette = DARK
+        self.setStyleSheet(qss(self._palette))
         self.statusBar().setFont(F_MONO)
 
         self.slides = []
@@ -783,7 +801,6 @@ class ScopeApp(QMainWindow):
         self._mock_btns = {}
         # ---- central widget: header + viewport ----
         central = QWidget()
-        central.setStyleSheet(f"background: {BG};")
         self.setCentralWidget(central)
         vbox = QVBoxLayout(central)
         vbox.setContentsMargins(0, 0, 0, 0)
@@ -791,8 +808,8 @@ class ScopeApp(QMainWindow):
 
         # header
         hdr = QWidget()
+        hdr.setObjectName("hdrbar")
         hdr.setFixedHeight(52)
-        hdr.setStyleSheet(f"background: {HDR};")
         hl = QHBoxLayout(hdr)
         hl.setContentsMargins(16, 0, 16, 0)
         hl.setSpacing(10)
@@ -807,12 +824,17 @@ class ScopeApp(QMainWindow):
         hl.addStretch(1)
         self.state_lbl = QLabel("")
         self.state_lbl.setFont(F_MONO)
-        self.state_lbl.setStyleSheet(f"color: {DIM};")
+        self.state_lbl.setObjectName("tele")
         hl.addWidget(self.state_lbl)
         self.mag_label = QLabel("")
         self.mag_label.setFont(F_HEAD)
         hl.addWidget(self.mag_label)
-        # segmented mode switch
+        # theme toggle + segmented mode switch
+        self.theme_btn = QPushButton("Light")
+        self.theme_btn.setObjectName("quiet")
+        self.theme_btn.setFixedWidth(76)
+        self.theme_btn.clicked.connect(self._toggle_theme)
+        hl.addWidget(self.theme_btn)
         self.btn_simple = QPushButton("Simple")
         self.btn_pro = QPushButton("Pro")
         for b in (self.btn_simple, self.btn_pro):
@@ -903,7 +925,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Scan Slides")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         lay.addWidget(t)
         self.slide_list = QListWidget()
         self.slide_list.setFont(F_BODY)
@@ -921,13 +943,13 @@ class ScopeApp(QMainWindow):
 
         self.slide_info = QLabel("")
         self.slide_info.setFont(F_CAP)
-        self.slide_info.setStyleSheet(f"color: {DIM};")
+        self.slide_info.setObjectName("dimlbl")
         self.slide_info.setWordWrap(True)
         lay.addWidget(self.slide_info)
 
         t = QLabel("Slide Map")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         lay.addWidget(t)
         self.mini = Minimap(self)
         lay.addWidget(self.mini)
@@ -935,7 +957,7 @@ class ScopeApp(QMainWindow):
         sf = QHBoxLayout()
         self.stage_lbl = QLabel("X +0  Y +0")
         self.stage_lbl.setFont(F_MONO)
-        self.stage_lbl.setStyleSheet(f"color: {DIM};")
+        self.stage_lbl.setObjectName("tele")
         sf.addWidget(self.stage_lbl)
         sf.addStretch(1)
         c = QPushButton("Center")
@@ -952,7 +974,7 @@ class ScopeApp(QMainWindow):
         szl.setSpacing(4)
         t = QLabel("Zoom & Stage")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         szl.addWidget(t)
         of = QHBoxLayout()
         self.sz_obj_btns = {}
@@ -974,7 +996,7 @@ class ScopeApp(QMainWindow):
         zf.addWidget(zm)
         self.sz_zlbl = QLabel("1.00x")
         self.sz_zlbl.setFont(F_MED)
-        self.sz_zlbl.setStyleSheet(f"color: {ACCENT};")
+        self.sz_zlbl.setObjectName("accentval")
         self.sz_zlbl.setFixedWidth(56)
         self.sz_zlbl.setAlignment(Qt.AlignCenter)
         zf.addWidget(self.sz_zlbl)
@@ -1017,7 +1039,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Imaging Mode")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         el.addWidget(t)
         modef = QGridLayout()
         modef.setSpacing(2)
@@ -1041,7 +1063,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Advanced")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         el.addWidget(t)
         adv = QGridLayout()
         adv.setSpacing(2)
@@ -1059,7 +1081,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("More Tools")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         el.addWidget(t)
         ext = QGridLayout()
         ext.setSpacing(2)
@@ -1080,7 +1102,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("AI & Cloud")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         el.addWidget(t)
         ai = QGridLayout()
         ai.setSpacing(2)
@@ -1092,14 +1114,7 @@ class ScopeApp(QMainWindow):
                 "REMOTE MON", "QC", "INLINE QA")):
             b = QPushButton(name)
             b.setFont(F_SMALL)
-            b.setStyleSheet(
-                f"QPushButton {{ background: #233247; color: #8fb8e8;"
-                f" border: none; border-radius: 6px; padding: 4px;"
-                f" font-size: 8pt; font-weight: 600; }}"
-                f"QPushButton:hover {{ background: {ACCENT_HOVER};"
-                f" color: white; }}"
-                f"QPushButton:checked {{ background: {ACCENT_HOVER};"
-                f" color: white; border: 1px solid {ACCENT}; }}")
+            b.setObjectName("aibtn")
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
             ai.addWidget(b, i // 4, i % 4)
@@ -1108,7 +1123,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Illumination & Stage")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         el.addWidget(t)
         self.ctl_field = SliderCtl("FIELD STOP", self._k_field)
         self.ctl_cond = SliderCtl("CONDENSER", self._k_cond)
@@ -1141,7 +1156,7 @@ class ScopeApp(QMainWindow):
         tur = QVBoxLayout()
         tl = QLabel("OBJECTIVES")
         tl.setFont(F_SMALL)
-        tl.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        tl.setObjectName("seclbl")
         tur.addWidget(tl)
         br = QHBoxLayout()
         self.obj_btns = {}
@@ -1283,7 +1298,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Histogram")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         lay.addWidget(t)
         self.hist = QLabel()
         self.hist.setFixedHeight(56)
@@ -1295,7 +1310,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Export")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         lay.addWidget(t)
         ex = QHBoxLayout()
         exg = QButtonGroup(self)
@@ -1313,7 +1328,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Presets")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         lay.addWidget(t)
         pf = QHBoxLayout()
         for txt, n in (("Save", "SAVE PRESET"), ("Load", "LOAD PRESET"),
@@ -1328,7 +1343,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Camera")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         lay.addWidget(t)
         self.ctl_exp = SliderCtl("EXPOSURE", self._k_exp)
         self.ctl_gain = SliderCtl("GAIN", self._k_gain)
@@ -1338,7 +1353,7 @@ class ScopeApp(QMainWindow):
 
         t = QLabel("Detector")
         t.setFont(F_SMALL)
-        t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
+        t.setObjectName("seclbl")
         lay.addWidget(t)
         det = QHBoxLayout()
         detg = QButtonGroup(self)
@@ -1498,7 +1513,8 @@ class ScopeApp(QMainWindow):
         """Keep all origin / Y-axis toggle buttons in sync (both panels)."""
         active = self.stage_origin == "topleft"
         inv = self.invert_y
-        on = f"color: {ACCENT}; font-weight: 700;"
+        p = self._palette
+        on = f"color: {p['ACCENT']}; font-weight: 700;"
         off = ""
         self.origin_btn.setText("0,0 AT TOP LEFT" if active
                                 else "0,0 AT CENTER")
@@ -1686,16 +1702,26 @@ class ScopeApp(QMainWindow):
         self.statusBar().showMessage(f"Scan complete — {name}")
 
     def _style_lamp_btn(self):
+        p = self._palette
         on = self.state["lamp"]
-        bg = "#3d2f16" if on else BTN
-        fg = AMBER if on else DIM
-        edge = "#6b5322" if on else "transparent"
+        bg = p["LAMPON"] if on else p["BTN"]
+        fg = p["AMBER"] if on else p["DIM"]
+        edge = p["LAMPEDGE"] if on else "transparent"
         self.lamp_btn.setStyleSheet(
             f"QPushButton {{ background: {bg}; color: {fg};"
             f" border: 1px solid {edge}; border-radius: 7px;"
             f" padding: 6px 12px; font-weight: 600; }}"
-            f"QPushButton:hover {{ background: {ACCENT_HOVER};"
+            f"QPushButton:hover {{ background: {p['ACCENT_HOVER']};"
             f" color: white; }}")
+
+    def _toggle_theme(self):
+        self._apply_theme("light" if self._palette is DARK else "dark")
+
+    def _apply_theme(self, name):
+        self._palette = PALETTES[name]
+        self.setStyleSheet(qss(self._palette))
+        self.theme_btn.setText("Dark" if name == "light" else "Light")
+        self._style_lamp_btn()
 
     def _toggle_lamp(self):
         self.state["lamp"] = not self.state["lamp"]
