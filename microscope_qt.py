@@ -301,6 +301,7 @@ class SliderCtl(QWidget):
         lay.addWidget(t)
         row = QHBoxLayout()
         row.setSpacing(6)
+        self._row = row
         lay.addLayout(row)
         self.btn_minus = QToolButton()
         self.btn_plus = QToolButton()
@@ -1679,39 +1680,40 @@ class ScopeApp(QMainWindow):
 
     def _apply_tool_sizing(self, width):
         narrow = width < 320
-        pad = 20 if narrow else 30
+        pad = 16 if narrow else 30
         for b in self._sz_btns:
             b.setFixedWidth(self._tool_w + pad)
         for l in (self._ex_lay, self._pf_lay):
-            l.setSpacing(4 if narrow else 6)
+            l.setSpacing(1 if narrow else 6)
         # detector buttons: same uniform sizing as export/preset row
         fm = QFontMetrics(F_SMALL)
         dw = max(fm.horizontalAdvance(b.text())
                  for b in self._det_btn_widgets)
         for b in self._det_btn_widgets:
             b.setFixedWidth(dw + pad)
-        self._det_lay.setSpacing(4 if narrow else 6)
-        self._tools_lay.setSpacing(2 if narrow else 4)
-        m = (6, 4, 6, 4) if narrow else (10, 8, 10, 8)
+        self._det_lay.setSpacing(1 if narrow else 6)
+        self._tools_lay.setSpacing(1 if narrow else 4)
+        m = (4, 2, 4, 2) if narrow else (10, 8, 10, 8)
         self._tools_lay.setContentsMargins(*m)
         for s in self._tool_sliders:
             self._compact_slider(s, narrow)
 
-    @staticmethod
-    def _compact_slider(s, narrow):
-        sz = 22 if narrow else 30
-        s.btn_minus.setFixedSize(sz, sz)
-        s.btn_plus.setFixedSize(sz, sz)
-        s.slider.setMinimumHeight(12 if narrow else 18)
-
     def _apply_spec_sizing(self, width):
         narrow = width < 300
-        self._spec_lay.setSpacing(2 if narrow else 4)
-        m = (6, 4, 6, 4) if narrow else (10, 8, 10, 8)
+        self._spec_lay.setSpacing(1 if narrow else 4)
+        m = (4, 2, 4, 2) if narrow else (10, 8, 10, 8)
         self._spec_lay.setContentsMargins(*m)
-        self._spec_extra_lay.setSpacing(2 if narrow else 4)
+        self._spec_extra_lay.setSpacing(1 if narrow else 4)
         for s in self._spec_sliders:
             self._compact_slider(s, narrow)
+
+    @staticmethod
+    def _compact_slider(s, narrow):
+        sz = 20 if narrow else 30
+        s.btn_minus.setFixedSize(sz, sz)
+        s.btn_plus.setFixedSize(sz, sz)
+        s.slider.setMinimumHeight(10 if narrow else 18)
+        s._row.setSpacing(2 if narrow else 6)
 
     # ------------------------------------------------------------- state
 
