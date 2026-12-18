@@ -15,7 +15,7 @@ from PIL.ImageQt import ImageQt
 
 from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, Signal
 from PySide6.QtGui import (QImage, QPixmap, QPainter, QColor, QPen, QFont,
-                           QMouseEvent)
+                           QMouseEvent, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
                                QVBoxLayout, QHBoxLayout, QGridLayout,
                                QLabel, QPushButton, QToolButton, QSlider,
@@ -600,9 +600,10 @@ class Viewport(QGraphicsView):
 # ---------------------------------------------------------------- panels
 
 class PositionWheel(QWidget):
-    """Rotary S1-S6 selector: one circle divided into 6 sectors."""
+    """Rotary S1-S6 selector: inner disk S1, middle ring S2, outer ring
+    quadrants S3 (9-12), S4 (6-9), S5 (3-6), S6 (12-3) o'clock."""
 
-    N = 6
+    R1, R2 = 0.30, 0.58    # inner-disk and middle-ring radii (fraction of R)
 
     def __init__(self, app, parent=None):
         super().__init__(parent)
@@ -613,13 +614,39 @@ class PositionWheel(QWidget):
         self.setToolTip("Stage positions S1-S6")
 
     def _sector_at(self, pos):
-        cx = cy = self.width() / 2
-        dx, dy = pos.x() - cx, pos.y() - cy
-        if dx * dx + dy * dy > (self.width() / 2 - 4) ** 2:
-            return -1
+        """Map a point to S1-S6: disk, ring, then outer quadrants."""
         import math
-        deg = math.degrees(math.atan2(dy, dx))      # 0=E, screen-y down
-        return int(((deg + 90 + 30) % 360) // 60) % self.N
+        cx = cy = self.width() / 2
+        R = self.width() / 2 - 4
+        dx, dy = pos.x() - cx, pos.y() - cy
+        r = math.hypot(dx, dy)
+        if r > R:
+            return -1
+        if r < R * self.R1:
+            return 0                     # S1 inner disk
+        if r < R * self.R2:
+            return 1                     # S2 middle ring
+        deg = math.degrees(math.atan2(dy, dx)) % 360
+        # screen coords: 0=3 o'clock, 90=6, 180=9, 270=12
+        if 180 <= deg < 270:
+            return 2                     # S3: 9->12
+        if 90 <= deg < 180:
+            return 3                     # S4: 6->9
+        if 0 <= deg < 90:
+            return 4                     # S5: 3->6
+        return 5                         # S6: 12->3
+
+    def _label_pos(self, i, cx, cy, R):
+        import math
+        if i == 0:
+            return cx, cy
+        if i == 1:
+            return cx, cy - R * (self.R1 + self.R2) / 2
+        # outer quadrants at 45deg offsets from axes
+        ang = {2: 225, 3: 135, 4: 45, 5: 315}[i]
+        a = math.radians(ang)
+        lr = R * (self.R2 + 1.0) / 2
+        return cx + lr * math.cos(a), cy + lr * math.sin(a)
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -628,42 +655,55 @@ class PositionWheel(QWidget):
         cx = cy = min(w, h) / 2
         R = cx - 4
         pal = self.app._palette
-        # outer ring + sectors
-        for i in range(self.N):
-            a0 = -90 + i * 360 / self.N
-            a1 = a0 + 360 / self.N
-            path = self._sector_path(cx, cy, R, a0, a1)
-            fill = pal["ACCENT_DIM"] if i == self._hov else \
-                (pal["ELEV"] if i % 2 == 0 else pal["BTN2"])
+        r1, r2 = R * self.R1, R * self.R2
+
+        def disk(rad, color):
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(fill))
-            p.drawPath(path)
-        # separators + rim
+            p.setBrush(QColor(color))
+            p.drawEllipse(int(cx - rad), int(cy - rad),
+                          int(2 * rad), int(2 * rad))
+
+        # base layers: outer ring, middle ring, inner disk
+        disk(R, pal["ELEV"])
+        disk(r2, pal["BTN2"])
+        disk(r1, pal["ELEV"])
+        # hover highlight
+        if 0 <= self._hov < 6:
+            hv = pal["ACCENT_DIM"]
+            if self._hov == 0:
+                disk(r1, hv)
+            elif self._hov == 1:
+                disk(r2, hv)
+                disk(r1, pal["ELEV"])
+            else:
+                # redraw base, then only hovered outer quadrant
+                disk(R, pal["ELEV"])
+                disk(r2, pal["BTN2"])
+                disk(r1, pal["ELEV"])
+                a0 = {2: 180, 3: 90, 4: 0, 5: 270}[self._hov]
+                path = self._sector_path(cx, cy, R * 0.99, r2 * 1.02,
+                                         a0, a0 + 90)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(hv))
+                p.drawPath(path)
+        # ring boundaries + rim
         p.setPen(QPen(QColor(pal["EDGE"]), 1.5))
-        for i in range(self.N):
-            a = (-90 + i * 60) * 3.14159265 / 180
-            p.drawLine(int(cx), int(cy),
-                       int(cx + R * 0.92 * __import__("math").cos(a)),
-                       int(cy + R * 0.92 * __import__("math").sin(a)))
         p.setBrush(Qt.NoBrush)
         p.drawEllipse(int(cx - R), int(cy - R), int(2 * R), int(2 * R))
-        # center hub
-        hub = R * 0.42
-        p.setPen(QPen(QColor(pal["EDGE"]), 1))
-        p.setBrush(QColor(pal["HDR"]))
-        p.drawEllipse(int(cx - hub), int(cy - hub), int(2 * hub), int(2 * hub))
-        p.setPen(QColor(pal["DIM"]))
-        f = QFont("Segoe UI", 8, QFont.Bold)
-        p.setFont(f)
-        p.drawText(QRectF(cx - hub, cy - hub, 2 * hub, 2 * hub),
-                   Qt.AlignCenter, "POS")
-        # sector labels
+        p.drawEllipse(int(cx - r2), int(cy - r2), int(2 * r2), int(2 * r2))
+        p.drawEllipse(int(cx - r1), int(cy - r1), int(2 * r1), int(2 * r1))
+        # quadrant separators on the outer ring (at 3/6/9/12 axes)
+        for deg in (0, 90, 180, 270):
+            import math
+            a = math.radians(deg)
+            p.drawLine(int(cx + r2 * math.cos(a)),
+                       int(cy + r2 * math.sin(a)),
+                       int(cx + R * math.cos(a)),
+                       int(cy + R * math.sin(a)))
+        # labels
         p.setFont(QFont("Segoe UI", 9, QFont.Bold))
-        for i in range(self.N):
-            a = (-90 + i * 60 + 30) * 3.14159265 / 180
-            lr = R * 0.68
-            lx, ly = cx + lr * __import__("math").cos(a), \
-                cy + lr * __import__("math").sin(a)
+        for i in range(6):
+            lx, ly = self._label_pos(i, cx, cy, R)
             p.setPen(QColor(pal["ACCENT"] if i == self._hov
                             else pal["FG"]))
             p.drawText(int(lx - 12), int(ly - 7), 24, 14,
@@ -671,14 +711,24 @@ class PositionWheel(QWidget):
         p.end()
 
     @staticmethod
-    def _sector_path(cx, cy, R, a0, a1):
-        from PySide6.QtGui import QPainterPath
+    def _sector_path(cx, cy, r_out, r_in, a0, a1):
+        """Annular sector polygon; angles in atan2 degrees (0=E, 90=S,
+        180=W, 270=N on screen)."""
         import math
+        from PySide6.QtGui import QPainterPath
+        from PySide6.QtCore import QPointF
         path = QPainterPath()
-        path.moveTo(cx, cy)
-        path.arcTo(cx - R, cy - R, 2 * R, 2 * R,
-                   -a0, -(a1 - a0))
-        path.closeSubpath()
+        n = 12
+        pts = []
+        for k in range(n + 1):
+            a = math.radians(a0 + (a1 - a0) * k / n)
+            pts.append(QPointF(cx + r_out * math.cos(a),
+                               cy + r_out * math.sin(a)))
+        for k in range(n, -1, -1):
+            a = math.radians(a0 + (a1 - a0) * k / n)
+            pts.append(QPointF(cx + r_in * math.cos(a),
+                               cy + r_in * math.sin(a)))
+        path.addPolygon(QPolygonF(pts))
         return path
 
     def mousePressEvent(self, e):
