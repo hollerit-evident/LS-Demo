@@ -499,10 +499,11 @@ class Viewport(QGraphicsView):
                 p.setPen(QColor("#d8a05a"))
                 p.drawText(10, 20, "100x — digital zoom")
         # mock scan-and-stitch: tiles reveal row by row, L->R, T->B
-        if self._scan_fx >= 0 and self.app.scan_img is not None:
+        fx = getattr(self.app, "_scan_fx", -1.0)
+        if fx >= 0 and self.app.scan_img is not None:
             cols, rows = SCAN_COLS, SCAN_ROWS
             total = cols * rows
-            pos = M.clamp(self._scan_fx, 0.0, 1.0) * total
+            pos = M.clamp(fx, 0.0, 1.0) * total
             tw, th = w / cols, h / rows
             # darken everything not yet scanned
             for r in range(rows):
