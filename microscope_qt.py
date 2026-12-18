@@ -109,10 +109,15 @@ QStatusBar {{ background: {p['HDR']}; color: {p['DIM']};
     font-family: Consolas; font-size: 9pt; }}
 QScrollArea {{ border: none; background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; }}
-QScrollBar::handle:vertical {{ background: {p['EDGE']}; border-radius: 5px;
-    min-height: 24px; }}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+QScrollBar:horizontal {{ background: transparent; height: 10px; }}
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
+    background: {p['EDGE']}; border-radius: 5px; min-height: 24px;
+    min-width: 24px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
+    height: 0; width: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical,
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
     background: transparent; }}
 QTabBar::tab {{ background: {p['BTN3']}; color: {p['DIM']}; padding: 5px 14px;
     border-top-left-radius: 6px; border-top-right-radius: 6px; }}
@@ -911,8 +916,8 @@ class ScopeApp(QMainWindow):
         sa = QScrollArea()
         sa.setWidgetResizable(True)
         sa.setFrameShape(QFrame.NoFrame)
-        # let content shrink to the dock width; scroll only if it can't
-        widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        # content keeps its natural size — buttons stay readable and the
+        # scrollbars (drag sliders) reach whatever doesn't fit
         sa.setWidget(widget)
         return sa
 
