@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
                                QLineEdit, QListWidget, QListWidgetItem,
                                QDockWidget, QScrollArea, QStatusBar,
                                QGraphicsView, QGraphicsScene,
-                               QGraphicsPixmapItem, QDialog, QFrame,
+                               QGraphicsPixmapItem, QFrame,
                                QSizePolicy, QButtonGroup)
 
 # palette (matches the tk version)
@@ -563,42 +563,56 @@ class Viewport(QGraphicsView):
         p.end()
 
 
-# ---------------------------------------------------------------- dialogs
+# ---------------------------------------------------------------- panels
 
-class CaptureDialog(QDialog):
-    """Zoomable/pannable capture viewer."""
+class CaptureViewer(QWidget):
+    """Zoomable/pannable capture viewer — lives in a dock widget."""
 
-    def __init__(self, parent, label, state, payload):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"Capture — {label}")
-        self.resize(860, 620)
         self.setMinimumSize(480, 380)
-        self.setStyleSheet(SS)
-        self.st = dict(state)
+        self.on_close = None
+        self.st = {}
         self.state = self.st
         self.zoom = 1.0
-        self.scan_img = payload[1] if payload[0] == "scan" else None
-        self._drag_last = None
-        self.img = self.scan_img
+        self.scan_img = None
+        self.img = None
         self._sync_stage = lambda: None
         self.render = self._render
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         bar = QHBoxLayout()
-        t = QLabel("drag to pan · scroll to zoom")
-        t.setFont(F_CAP)
-        t.setStyleSheet(f"color: {DIM}; padding-left: 10px;")
-        bar.addWidget(t)
+        self.title_lbl = QLabel("No capture selected")
+        self.title_lbl.setFont(F_CAP)
+        self.title_lbl.setStyleSheet(f"color: {DIM}; padding-left: 10px;")
+        bar.addWidget(self.title_lbl)
         bar.addStretch(1)
+        hint = QLabel("drag to pan · scroll to zoom")
+        hint.setFont(F_CAP)
+        hint.setStyleSheet(f"color: {FAINT};")
+        bar.addWidget(hint)
         close = QPushButton("Close")
-        close.clicked.connect(self.accept)
+        close.setObjectName("quiet")
+        close.setFont(F_SMALL)
+        close.clicked.connect(self._close)
         bar.addWidget(close)
         lay.addLayout(bar)
         self.view = Viewport(self)
         self.view.show_overlay = False
         lay.addWidget(self.view, 1)
-        self.view.app = self   # reuse viewport for pan/zoom
+
+    def _close(self):
+        if self.on_close:
+            self.on_close()
+
+    def show_capture(self, label, state, payload):
+        self.st = dict(state)
+        self.state = self.st
+        self.zoom = 1.0
+        self.scan_img = payload[1] if payload[0] == "scan" else None
+        self.img = self.scan_img
+        self.title_lbl.setText(label)
         self._render()
 
     def _world(self):
@@ -612,41 +626,55 @@ class CaptureDialog(QDialog):
         qimg = render_scan_frame(self.img, self.st, self.zoom, w, h)
         self.view.set_frame(qimg)
 
-    def wheelEvent(self, e):  # unused; handled by inner view
-        pass
 
+class SimpleCapturesPanel(QWidget):
+    """Capture list for simple mode — lives in a dock widget."""
 
-class SimpleCaptures(QDialog):
-    def __init__(self, parent, app):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.app = app
-        self.setWindowTitle("Captured Images")
-        self.resize(460, 420)
+        self.app = parent
+        self.on_close = None
         self.setMinimumSize(340, 300)
-        self.setStyleSheet(SS)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(6)
         t = QLabel("Captured Images")
         t.setFont(F_HEAD)
-        t.setAlignment(Qt.AlignCenter)
         lay.addWidget(t)
         self.lst = QListWidget()
+        self.lst.setFont(F_BODY)
         self.lst.itemDoubleClicked.connect(lambda *_: self._open())
-        for label, _st, _p in app.captures:
-            self.lst.addItem(label)
-        if not app.captures:
-            self.lst.addItem("  No captures yet — press Capture Image")
         lay.addWidget(self.lst, 1)
-        btn = QPushButton("Close")
-        btn.setFixedWidth(120)
-        btn.clicked.connect(self.accept)
-        lay.addWidget(btn, 0, Qt.AlignHCenter)
+        row = QHBoxLayout()
+        b = QPushButton("Open")
+        b.setObjectName("accentdim")
+        b.clicked.connect(self._open)
+        row.addWidget(b)
+        b = QPushButton("Close")
+        b.setObjectName("quiet")
+        b.clicked.connect(self._close)
+        row.addWidget(b)
+        lay.addLayout(row)
+
+    def _close(self):
+        if self.on_close:
+            self.on_close()
+
+    def reload(self):
+        self.lst.clear()
+        for label, _st, _p in self.app.captures:
+            self.lst.addItem(label)
+        if not self.app.captures:
+            self.lst.addItem("  No captures yet — press Capture Image")
 
     def _open(self):
         row = self.lst.currentRow()
         if row < 0 or row >= len(self.app.captures):
             return
         label, st, payload = self.app.captures[row]
-        CaptureDialog(self, label, st, payload).exec()
+        self.app.viewer.show_capture(label, st, payload)
+        self.app.dock_view.show()
+        self.app.dock_view.raise_()
 
 
 # ---------------------------------------------------------------- main app
@@ -816,6 +844,31 @@ class ScopeApp(QMainWindow):
         self.addDockWidget(Qt.RightDockWidgetArea, self.dock_tools)
         self.tabifyDockWidget(self.dock_cap, self.dock_tools)
         self.dock_tools.raise_()
+
+        # capture viewer + simple-mode gallery — dockable like the rest
+        self.viewer = CaptureViewer(self)
+        self.viewer.on_close = lambda: self.dock_view.hide()
+        self.dock_view = QDockWidget("Capture Viewer", self)
+        self.dock_view.setObjectName("dock_view")
+        self.dock_view.setWidget(self.viewer)
+        self.dock_view.setFeatures(QDockWidget.DockWidgetMovable |
+                                   QDockWidget.DockWidgetFloatable |
+                                   QDockWidget.DockWidgetClosable)
+        self.gallery = SimpleCapturesPanel(self)
+        self.gallery.on_close = lambda: self._gallery_close()
+        self.dock_gallery = QDockWidget("Captured Images", self)
+        self.dock_gallery.setObjectName("dock_gallery")
+        self.dock_gallery.setWidget(self.gallery)
+        self.dock_gallery.setFeatures(QDockWidget.DockWidgetMovable |
+                                      QDockWidget.DockWidgetFloatable |
+                                      QDockWidget.DockWidgetClosable)
+        self._gallery_wanted = False
+        self.addDockWidget(Qt.RightDockWidgetArea, self.dock_view)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.dock_gallery)
+        self.tabifyDockWidget(self.dock_cap, self.dock_view)
+        self.tabifyDockWidget(self.dock_cap, self.dock_gallery)
+        self.dock_view.hide()
+        self.dock_gallery.hide()
         self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_ctrl)
         self.resizeDocks([self.dock_spec], [320], Qt.Horizontal)
         self.resizeDocks([self.dock_ctrl], [170], Qt.Vertical)
@@ -1551,10 +1604,21 @@ class ScopeApp(QMainWindow):
         self.console_w.setVisible(pro)
         self.dock_cap.setVisible(pro)
         self.dock_tools.setVisible(pro)
+        if not pro and self._gallery_wanted:
+            self.dock_gallery.show()
+        elif pro:
+            self.dock_gallery.hide()
         self.render()
 
+    def _gallery_close(self):
+        self._gallery_wanted = False
+        self.dock_gallery.hide()
+
     def _open_simple_captures(self):
-        SimpleCaptures(self, self).exec()
+        self.gallery.reload()
+        self._gallery_wanted = True
+        self.dock_gallery.show()
+        self.dock_gallery.raise_()
 
     # -------------------------------------------------- scan animation
 
@@ -1742,13 +1806,16 @@ class ScopeApp(QMainWindow):
             self.cap_list.clear()
         self.cap_list.addItem(label)
         self.cap_list.scrollToBottom()
+        self.cap_list.setCurrentRow(self.cap_list.count() - 1)
 
     def _open_capture(self):
         row = self.cap_list.currentRow()
         if row < 0 or row >= len(self.captures):
             return
         label, st, payload = self.captures[row]
-        CaptureDialog(self, label, st, payload).exec()
+        self.viewer.show_capture(label, st, payload)
+        self.dock_view.show()
+        self.dock_view.raise_()
 
     def _clear_captures(self):
         self.captures.clear()
