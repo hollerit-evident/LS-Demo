@@ -1056,18 +1056,27 @@ class MicroscopeApp:
         self.btn_simple.pack(side="left")
         self.btn_pro.pack(side="left", padx=(4, 0))
 
-        body = tk.Frame(r, bg=BG)
-        body.pack(fill="both", expand=True)
+        # resizable panel layout — drag the sashes like Photoshop panels
+        self.body = tk.PanedWindow(r, orient="horizontal", bg=EDGE,
+                                   sashwidth=6, opaqueresize=True, bd=0)
+        self.body.pack(fill="both", expand=True)
+        body = self.body
 
         # ---- left panel: slides ----
         self.left = ctk.CTkFrame(body, width=250, fg_color=PANEL,
                                  corner_radius=14, border_width=1,
                                  border_color=EDGE)
         left = self.left
-        left.pack(side="left", fill="y", padx=(10, 0), pady=10)
-        left.pack_propagate(False)
-        self._section(left, "Scan Slides")
-        self.slide_list = tk.Listbox(left, bg=FIELD, fg=FG,
+        body.add(left, minsize=210, stretch="always", padx=8, pady=8)
+        # vertical paned inside the left panel: content vs pro extras
+        self.left_paned = tk.PanedWindow(left, orient="vertical",
+                                         bg=EDGE, sashwidth=4,
+                                         opaqueresize=True, bd=0)
+        self.left_paned.pack(fill="both", expand=True)
+        lp = tk.Frame(self.left_paned, bg=PANEL)
+        self.left_paned.add(lp, minsize=140, stretch="always")
+        self._section(lp, "Scan Slides")
+        self.slide_list = tk.Listbox(lp, bg=FIELD, fg=FG,
                                      selectbackground=ACCENT_DIM,
                                      selectforeground="#eaf2fb",
                                      highlightthickness=0, bd=0,
@@ -1086,14 +1095,14 @@ class MicroscopeApp:
             self.slide_list.selection_set(0)
         self.slide_list.bind("<<ListboxSelect>>", self._on_slide)
 
-        self.slide_info = tk.Label(left, text="", bg=PANEL, fg=DIM,
+        self.slide_info = tk.Label(lp, text="", bg=PANEL, fg=DIM,
                                    font=F_CAP, justify="left",
                                    wraplength=228)
         self.slide_info.pack(fill="x", padx=10, pady=6)
 
         # minimap
-        self._section(left, "Slide Map")
-        self.mini = tk.Canvas(left, width=228, height=150, bg="#0a0c10",
+        self._section(lp, "Slide Map")
+        self.mini = tk.Canvas(lp, width=228, height=150, bg="#0a0c10",
                               highlightthickness=1, highlightbackground=EDGE)
         self.mini.pack(padx=8, pady=(0, 4))
         self.mini.bind("<ButtonPress-1>", self._mini_click)
@@ -1102,7 +1111,7 @@ class MicroscopeApp:
         self.mini.bind("<Button-4>", self._view_wheel)
         self.mini.bind("<Button-5>", self._view_wheel)
 
-        stagef = tk.Frame(left, bg=PANEL)
+        stagef = tk.Frame(lp, bg=PANEL)
         stagef.pack(fill="x", padx=8, pady=6)
         self.stage_lbl = tk.Label(stagef, text="Stage: --", bg=PANEL, fg=DIM,
                                   font=F_MONO)
@@ -1112,7 +1121,7 @@ class MicroscopeApp:
                   command=self._center).pack(side="right")
 
         # simple-mode zoom & stage panel (hidden in pro mode)
-        self.simple_zoom = ctk.CTkFrame(left, fg_color=ELEV,
+        self.simple_zoom = ctk.CTkFrame(lp, fg_color=ELEV,
                                         corner_radius=10, border_width=1,
                                         border_color=EDGE)
         sz = self.simple_zoom
@@ -1158,11 +1167,12 @@ class MicroscopeApp:
                              command=self._toggle_invert_y)
         self.sz_iy_btn.pack(side="left", expand=True, padx=1)
 
-        # pro-only extras (hidden in simple mode)
-        self.left_extra = ctk.CTkFrame(left, fg_color=PANEL,
+        # pro-only extras (hidden in simple mode) — bottom pane of left_paned
+        self.left_extra = ctk.CTkFrame(self.left_paned, fg_color=PANEL,
                                        corner_radius=10, border_width=1,
                                        border_color=EDGE)
-        self.left_extra.pack(fill="x", pady=(0, 4))
+        self.left_paned.add(self.left_extra, minsize=140,
+                            stretch="always")
 
         # imaging modes
         self._section(self.left_extra, "Imaging Mode")
@@ -1239,11 +1249,15 @@ class MicroscopeApp:
                   self.ctl_z, self.ctl_bin):
             c.pack(side="left", expand=True, padx=1)
 
-        # ---- center: viewport ----
+        # ---- center: viewport + control strip (vertically resizable) ----
         center = tk.Frame(body, bg=BG)
-        center.pack(side="left", fill="both", expand=True, padx=8, pady=10)
-        bezel = tk.Frame(center, bg="#23262e", padx=10, pady=10)
-        bezel.pack(fill="both", expand=True)
+        body.add(center, minsize=320, stretch="always", padx=4, pady=8)
+        self.cvpaned = tk.PanedWindow(center, orient="vertical",
+                                      bg=EDGE, sashwidth=5,
+                                      opaqueresize=True, bd=0)
+        self.cvpaned.pack(fill="both", expand=True)
+        bezel = tk.Frame(self.cvpaned, bg="#23262e", padx=10, pady=10)
+        self.cvpaned.add(bezel, minsize=140, stretch="always")
         inner = tk.Frame(bezel, bg="#05070a", highlightthickness=1,
                          highlightbackground="#0a0d12")
         inner.pack(fill="both", expand=True)
@@ -1255,12 +1269,12 @@ class MicroscopeApp:
         self.view.bind("<Button-5>", self._view_wheel)   # X11 scroll down
 
         # console strip (pro mode)
-        self.console = ctk.CTkFrame(center, width=900, fg_color=PANEL,
-                                    height=150, corner_radius=14,
+        self.console = ctk.CTkFrame(self.cvpaned, fg_color=PANEL,
+                                    corner_radius=14,
                                     border_width=1, border_color=EDGE)
+        self.cvpaned.add(self.console, height=150, minsize=90,
+                         stretch="never")
         console = self.console
-        console.pack(fill="x", pady=(8, 0))
-        console.pack_propagate(False)
 
         # objective turret
         tur = tk.Frame(console, bg=PANEL)
@@ -1332,9 +1346,11 @@ class MicroscopeApp:
                      font=("Segoe UI", 7)).pack()
 
         # simple-mode control bar (hidden in pro mode)
-        self.simple_bar = ctk.CTkFrame(center, fg_color=PANEL, height=170,
+        self.simple_bar = ctk.CTkFrame(self.cvpaned, fg_color=PANEL,
                                        corner_radius=14, border_width=1,
                                        border_color=EDGE)
+        self.cvpaned.add(self.simple_bar, height=96, minsize=70,
+                         stretch="never")
         sb = self.simple_bar
         self.simple_obj_btns = {}   # objectives live in Zoom & Stage panel
         brow = tk.Frame(sb, bg=PANEL)
@@ -1364,22 +1380,29 @@ class MicroscopeApp:
                   command=lambda: self._set_ui("pro")
                   ).pack(side="left", expand=True, padx=3)
 
-        # ---- right panel: captures ----
+        # ---- right panel: captures + tools (vertically resizable) ----
         self.right = ctk.CTkFrame(body, width=230, fg_color=PANEL,
                                   corner_radius=14, border_width=1,
                                   border_color=EDGE)
         right = self.right
-        right.pack(side="right", fill="y", padx=(0, 10), pady=10)
-        right.pack_propagate(False)
-        self._section(right, "Captures")
-        self.cap_list = tk.Listbox(right, bg=FIELD, fg=FG,
+        body.add(right, minsize=190, stretch="always", padx=8, pady=8)
+        self.right_paned = tk.PanedWindow(right, orient="vertical",
+                                          bg=EDGE, sashwidth=4,
+                                          opaqueresize=True, bd=0)
+        self.right_paned.pack(fill="both", expand=True)
+        rtop = tk.Frame(self.right_paned, bg=PANEL)
+        self.right_paned.add(rtop, minsize=110, stretch="always")
+        rbot = tk.Frame(self.right_paned, bg=PANEL)
+        self.right_paned.add(rbot, minsize=170, stretch="always")
+        self._section(rtop, "Captures")
+        self.cap_list = tk.Listbox(rtop, bg=FIELD, fg=FG,
                                    selectbackground=ACCENT_DIM,
                                    highlightthickness=0, bd=0,
                                    font=F_BODY, activestyle="none",
                                    height=8)
         self.cap_list.pack(fill="both", expand=True, padx=8, pady=4)
         self.cap_list.insert("end", "  No captures yet — press Capture Image")
-        brow = tk.Frame(right, bg=PANEL)
+        brow = tk.Frame(rtop, bg=PANEL)
         brow.pack(fill="x", padx=8, pady=4)
         Btn(brow, text="OPEN", width=8, bd=0, bg=ACCENT_DIM,
                   fg="#eaf2fb", command=self._open_capture).pack(side="left")
@@ -1387,16 +1410,16 @@ class MicroscopeApp:
                   command=self._clear_captures).pack(side="left", padx=4)
 
         # histogram (mock)
-        self._section(right, "Histogram")
-        self.hist = tk.Canvas(right, width=206, height=54, bg=FIELD,
+        self._section(rbot, "Histogram")
+        self.hist = tk.Canvas(rbot, width=206, height=54, bg=FIELD,
                               highlightthickness=0)
         self.hist.pack(padx=10, pady=(0, 4))
         self.hist.bind("<Configure>", lambda e: self._draw_hist())
         self._draw_hist()
 
         # export (mock)
-        self._section(right, "Export")
-        exf = tk.Frame(right, bg=PANEL)
+        self._section(rbot, "Export")
+        exf = tk.Frame(rbot, bg=PANEL)
         exf.pack(fill="x", padx=8, pady=(0, 4))
         for i, fmt in enumerate(("PNG", "TIFF", "JPEG")):
             Btn(exf, text=fmt, width=6, bd=0, bg=BTN2, fg=DIM,
@@ -1405,8 +1428,8 @@ class MicroscopeApp:
                       ).grid(row=0, column=i, padx=1)
 
         # presets (mock)
-        self._section(right, "Presets")
-        pf = tk.Frame(right, bg=PANEL)
+        self._section(rbot, "Presets")
+        pf = tk.Frame(rbot, bg=PANEL)
         pf.pack(fill="x", padx=8, pady=(0, 8))
         Btn(pf, text="SAVE", width=7, bd=0, bg=BTN2, fg=DIM,
                   font=F_MICRO,
@@ -1420,8 +1443,8 @@ class MicroscopeApp:
                   command=lambda: self._mock("CALIBRATE")).pack(side="left")
 
         # camera controls (mock)
-        self._section(right, "Camera")
-        cam = tk.Frame(right, bg=PANEL)
+        self._section(rbot, "Camera")
+        cam = tk.Frame(rbot, bg=PANEL)
         cam.pack(fill="x", padx=8, pady=(0, 4))
         self.ctl_exp = SliderCtl(cam, "EXPOSURE", self._k_exp,
                                  pct_max=100, length=60)
@@ -1433,8 +1456,8 @@ class MicroscopeApp:
             c.pack(side="left", expand=True, padx=1)
 
         # detector / readout (mock)
-        self._section(right, "Detector")
-        det = tk.Frame(right, bg=PANEL)
+        self._section(rbot, "Detector")
+        det = tk.Frame(rbot, bg=PANEL)
         det.pack(fill="x", padx=8, pady=(0, 8))
         for i, name in enumerate(("sCMOS", "CCD", "EMCCD", "PMT")):
             Btn(det, text=name, width=6, bd=0, bg=BTN2, fg=DIM,
@@ -1716,18 +1739,17 @@ class MicroscopeApp:
         self.btn_pro.config(bg=ACCENT if pro else BTN,
                             fg=ON_ACCENT if pro else FG)
         if pro:
-            self.left.pack(side="left", fill="y", padx=(10, 0), pady=10)
-            self.left_extra.pack(fill="x", pady=(0, 4))
-            self.right.pack(side="right", fill="y", padx=(0, 10), pady=10)
-            self.console.pack(fill="x", pady=(8, 0))
-            self.simple_bar.pack_forget()
+            self.left_paned.paneconfigure(self.left_extra, hide=False)
+            self.body.paneconfigure(self.right, hide=False)
+            self.cvpaned.paneconfigure(self.console, hide=False)
+            self.cvpaned.paneconfigure(self.simple_bar, hide=True)
             self.simple_zoom.pack_forget()
         else:
-            self.left_extra.pack_forget()
-            self.right.pack_forget()
-            self.console.pack_forget()
+            self.left_paned.paneconfigure(self.left_extra, hide=True)
+            self.body.paneconfigure(self.right, hide=True)
+            self.cvpaned.paneconfigure(self.console, hide=True)
+            self.cvpaned.paneconfigure(self.simple_bar, hide=False)
             self.simple_zoom.pack(fill="x", padx=8, pady=(4, 0))
-            self.simple_bar.pack(fill="x", pady=(8, 0))
         self.root.update_idletasks()
         self.render()
 
