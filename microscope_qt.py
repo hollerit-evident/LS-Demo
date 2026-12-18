@@ -1618,11 +1618,16 @@ class ScopeApp(QMainWindow):
             pf.addWidget(b)
             sz_btns.append(b)
         lay.addLayout(pf)
-        # uniform content-sized buttons across EXPORT + PRESETS rows
+        # uniform content-sized buttons across EXPORT + PRESETS rows;
+        # compact spacing when the dock is narrow so no h-scrollbar
         fm = QFontMetrics(F_SMALL)
         widest = max(fm.horizontalAdvance(b.text()) for b in sz_btns)
-        for b in sz_btns:
-            b.setFixedWidth(widest + 22)
+        self._sz_btns = sz_btns
+        self._ex_lay, self._pf_lay = ex, pf
+        self._tool_w = widest
+        self._tools_content = w
+        self._apply_tool_sizing(400)
+        w.installEventFilter(self)
 
         t = QLabel("CAMERA")
         t.setFont(F_SMALL)
@@ -1659,6 +1664,14 @@ class ScopeApp(QMainWindow):
         self.dock_tools.setFeatures(QDockWidget.DockWidgetMovable |
                                     QDockWidget.DockWidgetFloatable |
                                     QDockWidget.DockWidgetClosable)
+
+    def _apply_tool_sizing(self, width):
+        narrow = width < 300
+        pad = 14 if narrow else 30
+        for b in self._sz_btns:
+            b.setFixedWidth(self._tool_w + pad)
+        for l in (self._ex_lay, self._pf_lay):
+            l.setSpacing(3 if narrow else 6)
 
     # ------------------------------------------------------------- state
 
@@ -2123,6 +2136,9 @@ class ScopeApp(QMainWindow):
     def eventFilter(self, obj, ev):
         if obj is self.hist and ev.type() == ev.Type.Resize:
             self._draw_hist()
+        elif (obj is getattr(self, "_tools_content", None)
+              and ev.type() == ev.Type.Resize):
+            self._apply_tool_sizing(obj.width())
         return super().eventFilter(obj, ev)
 
     def _draw_hist(self):
