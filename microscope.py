@@ -288,8 +288,10 @@ def find_scans():
     if not folder or not os.path.isdir(folder):
         return []
     out = []
-    names = sorted(os.listdir(folder),
-                   key=lambda f: f.upper().startswith("APAC"))
+    names = sorted(
+        os.listdir(folder),
+        key=lambda f: (0 if f.upper().startswith("EMEA") else 1,
+                       f.upper().startswith("APAC"), f))
     for f in names:
         if f.lower().endswith((".png", ".jpg", ".jpeg")):
             out.append((_scan_label(f), os.path.join(folder, f)))

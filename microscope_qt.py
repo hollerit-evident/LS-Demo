@@ -496,9 +496,11 @@ class Viewport(QGraphicsView):
             if st["mag"] == 100:
                 p.setPen(QColor("#d8a05a"))
                 p.drawText(10, 20, "100x — digital zoom")
-        # mock scan line
+        # mock scan: image drops in top-down behind the scan line
         if self._scan_fx >= 0:
             y = self._scan_fx * h
+            if self.app.scan_img is not None and y < h:
+                p.fillRect(0, int(y), w, int(h - y), QColor(VIEW_BG))
             p.setPen(QPen(QColor(ACCENT), 3))
             p.drawLine(0, int(y), w, int(y))
             p.fillRect(0, int(max(0, y - 14)), w,
@@ -1496,6 +1498,7 @@ class ScopeApp(QMainWindow):
         if self._scan_fx >= 0:
             self._cancel_mock_scan()
             return
+        self._acquire_slide()
         self._scan_fx = 0.0
         self._scan_pct = 0
         self.btn_scan_simple.setText("Stop Scan")
@@ -1520,20 +1523,23 @@ class ScopeApp(QMainWindow):
             f"Scanning slide… {self._scan_pct}%   (mock scan)")
         QTimer.singleShot(50, self._scan_anim_tick)
 
+    def _acquire_slide(self):
+        """Load the selected scan and center the stage on it."""
+        if self.scan_img is not None or not self.scan_files:
+            return
+        self._load_scan()
+        W, H = self._world()
+        self.state["stage_x"] = W / 2
+        self.state["stage_y"] = H / 2
+        self._sync_knobs()
+        self._update_slide_info()
+        self.render()
+
     def _finish_mock_scan(self):
-        """Mock scan done — acquire the selected slide if none is loaded."""
-        if self.scan_img is None and self.scan_files:
-            self._load_scan()
-            W, H = self._world()
-            self.state["stage_x"] = W / 2
-            self.state["stage_y"] = H / 2
-            self._sync_knobs()
-            self._update_slide_info()
-            self.render()
-            self.statusBar().showMessage(
-                f"Scan complete — {self.scan_files[self.scan_i][0]} loaded")
-        else:
-            self.statusBar().showMessage("Scan complete")
+        """Mock scan done — report the acquired slide."""
+        name = (self.scan_files[self.scan_i][0]
+                if self.scan_files else "slide")
+        self.statusBar().showMessage(f"Scan complete — {name}")
 
     def _style_lamp_btn(self):
         on = self.state["lamp"]
@@ -1571,6 +1577,7 @@ class ScopeApp(QMainWindow):
             if self._scan_fx >= 0:
                 self._cancel_mock_scan()
             else:
+                self._acquire_slide()
                 self._scan_fx = 0.0
                 self._scan_pct = 0
                 self.scan_btn.setText("STOP")
