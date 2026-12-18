@@ -607,9 +607,6 @@ class Viewport(QGraphicsView):
             p.drawRoundedRect(bx, by, bw, 6, 3, 3)
             p.setBrush(pal_c)
             p.drawRoundedRect(bx, by, int(bw * (i + 1) / n), 6, 3, 3)
-            if m["phase"] == "dwell":
-                p.setPen(QPen(pal_c, 3))
-                p.drawRect(QRectF(10, 10, w - 20, h - 20))
         p.end()
 
 
@@ -2012,7 +2009,7 @@ class ScopeApp(QMainWindow):
                 m["phase"] = "dwell"
                 m["t"] = 0.0
         else:  # dwell — "acquiring" this tile
-            m["t"] += 1.0 / 4.0
+            m["t"] += 1.0 / 8.0
             if m["t"] >= 1.0:
                 m["i"] += 1
                 m["phase"] = "move"
