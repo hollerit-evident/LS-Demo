@@ -201,7 +201,7 @@ class SliderCtl(QWidget):
                 f"border-radius: 8px; font-size: 13pt; font-weight: 700; }}"
                 f"QToolButton:hover {{ background: {ACCENT_HOVER}; }}"
                 f"QToolButton:disabled {{ color: {FAINT}; }}")
-            row.addWidget(b)
+        row.addWidget(self.btn_minus)
         self.rep = QTimer(self)
         self.rep.setInterval(90)
         self._dir = 0
@@ -216,6 +216,7 @@ class SliderCtl(QWidget):
         self.slider.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         row.addWidget(self.slider, 1)
         self.slider.valueChanged.connect(self._on_value)
+        row.addWidget(self.btn_plus)
         self.val = QLabel()
         self.val.setFont(F_MED)
         self.val.setStyleSheet(f"color: {ACCENT};")
