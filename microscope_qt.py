@@ -18,7 +18,7 @@ from PIL.ImageQt import ImageQt
 from PySide6.QtCore import (Qt, QTimer, QRectF, QPointF, Signal,
                             qInstallMessageHandler)
 from PySide6.QtGui import (QImage, QPixmap, QPainter, QColor, QPen, QFont,
-                           QMouseEvent, QPolygonF)
+                           QMouseEvent, QPolygonF, QFontMetrics)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
                                QVBoxLayout, QHBoxLayout, QGridLayout,
                                QLabel, QPushButton, QToolButton, QSlider,
@@ -1519,7 +1519,6 @@ class ScopeApp(QMainWindow):
         b.clicked.connect(self._capture)
         sbl.addWidget(b, 1)
         b = QPushButton("▦  Open Captures")
-        b.setObjectName("quiet")
         b.setFixedHeight(40)
         b.clicked.connect(self._open_simple_captures)
         sbl.addWidget(b, 1)
@@ -1591,6 +1590,7 @@ class ScopeApp(QMainWindow):
         ex = QHBoxLayout()
         exg = QButtonGroup(self)
         exg.setExclusive(True)
+        sz_btns = []
         for fmt in ("PNG", "TIFF", "JPEG"):
             b = QPushButton(fmt)
             b.setObjectName("quiet")
@@ -1599,6 +1599,7 @@ class ScopeApp(QMainWindow):
             exg.addButton(b)
             b.clicked.connect(lambda _=False, f=fmt: self._mock(f"EXPORT {f}"))
             ex.addWidget(b)
+            sz_btns.append(b)
         self._export_btns = exg
         lay.addLayout(ex)
 
@@ -1615,7 +1616,13 @@ class ScopeApp(QMainWindow):
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, nn=n: self._mock(nn))
             pf.addWidget(b)
+            sz_btns.append(b)
         lay.addLayout(pf)
+        # uniform content-sized buttons across EXPORT + PRESETS rows
+        fm = QFontMetrics(F_SMALL)
+        widest = max(fm.horizontalAdvance(b.text()) for b in sz_btns)
+        for b in sz_btns:
+            b.setFixedWidth(widest + 22)
 
         t = QLabel("CAMERA")
         t.setFont(F_SMALL)
