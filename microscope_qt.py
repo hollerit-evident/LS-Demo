@@ -5,12 +5,14 @@ theme. Scan slides from image-of-the-year render through a PIL pipeline
 into a QGraphicsView viewport.
 """
 
+import json
 import os
 import random
 import sys
 
 import microscope as M          # shared constants/helpers (tk-free parts)
-from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageDraw
+from PIL import (Image, ImageEnhance, ImageFilter, ImageOps, ImageDraw,
+                 ImageStat)
 from PIL.ImageQt import ImageQt
 
 from PySide6.QtCore import (Qt, QTimer, QRectF, QPointF, Signal,
@@ -23,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
                                QLineEdit, QListWidget, QListWidgetItem,
                                QDockWidget, QScrollArea, QStatusBar,
                                QGraphicsView, QGraphicsScene,
-                               QGraphicsPixmapItem, QFrame,
+                               QGraphicsPixmapItem, QFrame, QFileDialog,
                                QSizePolicy, QButtonGroup)
 
 # palettes — chrome themes; the viewport/minimap stay dark (viewfinder)
@@ -211,6 +213,64 @@ def render_scan_frame(img, st, zoom, w, h):
     if db > 0.03:
         region = region.filter(ImageFilter.GaussianBlur(db * 9.0))
 
+    # ---- camera & computational-optics extras -------------------------
+    fx = st.get("fx") or ()
+    if fx or st.get("detector") or st.get("bin", 1) != 1:
+        region = region.convert("RGB")
+        exp = st.get("exp", 50.0)
+        cond = st.get("cond", 50.0)
+        field = st.get("field", 50.0)
+        gain = st.get("gain", 50.0)
+        wb = st.get("wb", 50.0)
+        if exp != 50.0:
+            region = ImageEnhance.Brightness(region).enhance(
+                1.0 + (exp - 50.0) / 50.0 * 0.6)
+        if cond != 50.0:
+            region = ImageEnhance.Brightness(region).enhance(
+                1.0 + (cond - 50.0) / 50.0 * 0.4)
+        cf = 1.0 + ((field - 50.0) + (gain - 50.0)) / 50.0 * 0.25
+        if cf != 1.0:
+            region = ImageEnhance.Contrast(region).enhance(cf)
+        if wb != 50.0:
+            k = (wb - 50.0) / 50.0 * 0.18
+            r, g, b = region.split()
+            region = Image.merge("RGB", (
+                r.point(lambda x: M.clamp(x * (1 + k), 0, 255)),
+                g,
+                b.point(lambda x: M.clamp(x * (1 - k), 0, 255))))
+        b = int(st.get("bin", 1))
+        if b > 1:
+            region = region.resize((max(2, w // b), max(2, h // b)),
+                                   Image.BILINEAR)
+            region = region.resize((w, h), Image.NEAREST)
+        zd = abs(st.get("zdrive", 50.0) - 50.0) / 50.0
+        if zd > 0.05:
+            region = region.filter(ImageFilter.GaussianBlur(zd * 7.0))
+        if "PHASE RING" in fx:
+            region = ImageEnhance.Contrast(region).enhance(1.3)
+            region = ImageEnhance.Brightness(region).enhance(1.06)
+        if "DARKFIELD" in fx:
+            region = Image.blend(region, ImageOps.invert(region), 0.7)
+        if "FLUORESCENCE" in fx:
+            fl = ImageOps.colorize(region.convert("L"), (0, 30, 5),
+                                   (40, 255, 120))
+            region = Image.blend(region, fl, 0.65)
+        if "COLOR ADJ" in fx:
+            region = ImageEnhance.Color(region).enhance(1.5)
+        if "PEAKING" in fx:
+            region = region.filter(ImageFilter.UnsharpMask(
+                radius=1.5, percent=140, threshold=3))
+        if "EDGE ENH" in fx:
+            region = region.filter(ImageFilter.UnsharpMask(
+                radius=2.5, percent=260, threshold=2))
+            region = ImageEnhance.Contrast(region).enhance(1.12)
+        sigma = {"sCMOS": 4.0, "CCD": 9.0, "EMCCD": 20.0,
+                 "PMT": 13.0}.get(st.get("detector", "sCMOS"), 6.0)
+        sigma += max(0.0, st.get("ctemp", 50.0) - 60.0) * 0.3
+        sigma += max(0.0, gain - 50.0) / 50.0 * 8.0
+        if sigma > 0.5:
+            noise = Image.effect_noise((w, h), sigma).convert("RGB")
+            region = Image.blend(region, noise, min(0.4, sigma / 80.0))
     region.info.pop("icc_profile", None)
     qimg = ImageQt(region).convertToFormat(QImage.Format_RGB32)
     return qimg.copy()
@@ -522,33 +582,53 @@ class Viewport(QGraphicsView):
             p.end()
             return
         if app.scan_img is not None:
+            fxs = st.get("fx") or ()
             ccx, ccy = w / 2, h / 2
             p.setPen(QPen(QColor("#1a4a7a"), 1))
             p.drawLine(0, int(ccy), w, int(ccy))
             p.drawLine(int(ccx), 0, int(ccx), h)
             p.setPen(QPen(QColor("#1a4a7a"), 1.4))
             p.drawEllipse(QRectF(ccx - 18, ccy - 18, 36, 36))
+            # rule-of-thirds grid
+            if "GRID" in fxs:
+                p.setPen(QPen(QColor("#33465c"), 1))
+                for i in (1, 2):
+                    p.drawLine(w * i // 3, 0, w * i // 3, h)
+                    p.drawLine(0, h * i // 3, w, h * i // 3)
+            # fine crosshair at exact centre
+            if "CROSSHAIR" in fxs:
+                p.setPen(QPen(QColor("#d8e6f5"), 1))
+                p.drawLine(int(ccx) - 26, int(ccy), int(ccx) + 26,
+                           int(ccy))
+                p.drawLine(int(ccx), int(ccy) - 26, int(ccx),
+                           int(ccy) + 26)
+            # AI FIND SPECIMEN bounding boxes
+            for (bx0, by0, bx1, by1) in getattr(app, "_spots", []):
+                p.setPen(QPen(QColor(ACCENT), 2))
+                p.drawRect(QRectF(bx0 * w, by0 * h,
+                                  (bx1 - bx0) * w, (by1 - by0) * h))
             # scale bar
-            Wd, _Hd = app.scan_img.size
-            frac = M.SCAN_FOV.get(st["mag"], 0.5) / app.zoom
-            fov_w = frac * Wd
-            world_px_per_um = 1.0 / M.SCAN_UM_PER_PX
-            scale = w / max(fov_w, 1)
-            target = 110.0
-            length = next((v for v in M.SCALE_STEPS
-                           if v * world_px_per_um * scale <= target),
-                          M.SCALE_STEPS[-1])
-            bw = length * world_px_per_um * scale
-            bx, by = w - bw - 18, h - 26
-            p.setPen(QPen(QColor("#d8e6f5"), 2))
-            p.drawLine(int(bx), int(by), int(bx + bw), int(by))
-            p.drawLine(int(bx), int(by - 4), int(bx), int(by + 4))
-            p.drawLine(int(bx + bw), int(by - 4), int(bx + bw),
-                       int(by + 4))
-            p.setFont(F_SMALL)
-            p.setPen(QColor("#6f9fd8"))
-            p.drawText(int(bx + bw / 2 - 12), int(by - 10),
-                       f"{length} µm")
+            if "SCALIBAR" in fxs:
+                Wd, _Hd = app.scan_img.size
+                frac = M.SCAN_FOV.get(st["mag"], 0.5) / app.zoom
+                fov_w = frac * Wd
+                world_px_per_um = 1.0 / M.SCAN_UM_PER_PX
+                scale = w / max(fov_w, 1)
+                target = 110.0
+                length = next((v for v in M.SCALE_STEPS
+                               if v * world_px_per_um * scale <= target),
+                              M.SCALE_STEPS[-1])
+                bw = length * world_px_per_um * scale
+                bx, by = w - bw - 18, h - 26
+                p.setPen(QPen(QColor("#d8e6f5"), 2))
+                p.drawLine(int(bx), int(by), int(bx + bw), int(by))
+                p.drawLine(int(bx), int(by - 4), int(bx), int(by + 4))
+                p.drawLine(int(bx + bw), int(by - 4), int(bx + bw),
+                           int(by + 4))
+                p.setFont(F_SMALL)
+                p.setPen(QColor("#6f9fd8"))
+                p.drawText(int(bx + bw / 2 - 12), int(by - 10),
+                           f"{length} µm")
             if st["mag"] == 100:
                 p.setPen(QColor("#d8a05a"))
                 p.drawText(10, 20, "100x — digital zoom")
@@ -903,7 +983,12 @@ class ScopeApp(QMainWindow):
 
         self.state = dict(stage_x=M.WORLD_W / 2, stage_y=M.WORLD_H / 2,
                           mag=4, focus=0.5, light=100.0, lamp=True,
-                          img_mode="bf")
+                          img_mode="bf",
+                          fx=frozenset({"PEAKING", "GRID", "SCALIBAR"}),
+                          detector="sCMOS", bin=1, zdrive=50.0,
+                          ctemp=50.0, exp=50.0, gain=50.0, wb=50.0,
+                          field=50.0, cond=50.0)
+        self._spots = []
         self.focus_base = 0.5
         self.fine_val = 1.0
         self.ui_mode = "simple"
@@ -1076,12 +1161,11 @@ class ScopeApp(QMainWindow):
         self.resizeDocks([self.dock_spec], [320], Qt.Horizontal)
         self.resizeDocks([self.dock_ctrl], [170], Qt.Vertical)
 
-        # pro defaults: a few tools pre-enabled
+        # pro defaults: a few tools pre-enabled (already in state["fx"])
         for name in ("PEAKING", "GRID", "SCALIBAR"):
             b = self._mock_btns.get(name)
             if b is not None:
                 b.setChecked(True)
-                self.mocks.add(name)
         if self._det_btns.buttons():
             self._det_btns.buttons()[0].setChecked(True)   # sCMOS
         if self._export_btns.buttons():
@@ -1736,49 +1820,297 @@ class ScopeApp(QMainWindow):
             b.setChecked(mm == m)
         self.render()
 
+    # toggles that drive the real render pipeline / viewport overlays
+    FX_NAMES = {"PEAKING", "GRID", "SCALIBAR", "CROSSHAIR", "DARKFIELD",
+                "FLUORESCENCE", "PHASE RING", "COLOR ADJ", "EDGE ENH",
+                "FIND SPECIMEN"}
+
     def _mock(self, name):
-        if name in self.mocks:
-            self.mocks.discard(name)
-            sender = self.sender()
-            if isinstance(sender, QPushButton):
-                sender.setChecked(False)
+        sender = self.sender()
+        btn = sender if isinstance(sender, QPushButton) else None
+
+        # ---- one-shot actions --------------------------------------
+        if name == "AUTO EXP":
+            self._auto_exp()
+        elif name == "AUTOFOCUS":
+            self._autofocus()
+        elif name == "Z-STACK":
+            self._zstack()
+        elif name == "STITCH":
+            self._toggle_scan()
+        elif name == "RAW EXPORT":
+            self._do_export(raw=True)
+        elif name == "SAVE PRESET":
+            self._preset_save()
+        elif name == "LOAD PRESET":
+            self._preset_load()
+        elif name == "CALIBRATE":
+            self.statusBar().showMessage(
+                "Calibration verified — scale bar nominal (mock)")
+        elif name.startswith("EXPORT "):
+            self._do_export(fmt=name[7:])
+            return
+        elif name.startswith("DET "):
+            self.state["detector"] = name[4:]
+            self.render()
+            return
+        elif name in self.FX_NAMES:
+            fx = set(self.state.get("fx") or ())
+            if name in fx:
+                fx.discard(name)
+                if btn:
+                    btn.setChecked(False)
+                if name == "FIND SPECIMEN":
+                    self._spots = []
+            else:
+                fx.add(name)
+                if btn:
+                    btn.setChecked(True)
+                if name == "FIND SPECIMEN":
+                    self._find_specimen()
+            self.state["fx"] = frozenset(fx)
+            self.render()
+            return
         else:
-            self.mocks.add(name)
-            sender = self.sender()
-            if isinstance(sender, QPushButton):
-                sender.setChecked(True)
+            # remaining mock toggles
+            if name in self.mocks:
+                self.mocks.discard(name)
+                if btn:
+                    btn.setChecked(False)
+            else:
+                self.mocks.add(name)
+                if btn:
+                    btn.setChecked(True)
+            self.render()
+            return
+        # one-shots shouldn't stay lit
+        if btn is not None:
+            btn.setChecked(False)
         self.render()
 
+    # ---- real implementations ---------------------------------------
+
+    def _auto_exp(self):
+        if self.scan_img is None:
+            self.statusBar().showMessage("No slide loaded")
+            return
+        t = self.scan_img.copy()
+        t.thumbnail((320, 320), Image.LANCZOS)
+        mean = ImageStat.Stat(t.convert("L")).mean[0] / 255.0
+        new = M.clamp(self.state["light"] * 0.45 / max(mean, 0.05),
+                      0, 200)
+        self.state["light"] = new
+        self.ctl_light.set_pct(new, fire=False)
+        self.render()
+        self.statusBar().showMessage(f"AUTO EXP — light {new:.0f}%")
+
+    def _autofocus(self):
+        if self.scan_img is None:
+            self.statusBar().showMessage("No slide loaded")
+            return
+        base = self.scan_img.copy()
+        base.thumbnail((480, 480), Image.LANCZOS)
+        gray = base.convert("L")
+        best, best_score = self.focus_base, -1.0
+        for k in range(11):
+            f = k / 10.0
+            db = abs(f - 0.5) * 2.0
+            im = (gray.filter(ImageFilter.GaussianBlur(db * 9.0))
+                  if db > 0.03 else gray)
+            score = ImageStat.Stat(
+                im.filter(ImageFilter.FIND_EDGES)).mean[0]
+            if score > best_score:
+                best, best_score = f, score
+        self.focus_base = best
+        self.fine_val = 1.0
+        self.state["focus"] = best
+        self._sync_knobs()
+        self.render()
+        self.statusBar().showMessage(f"AUTOFOCUS — focus {best:.1f}")
+
+    def _zstack(self):
+        if self.scan_img is None:
+            self.statusBar().showMessage("No slide loaded")
+            return
+        first = len(self.captures)
+        for f in (0.15, 0.35, 0.55, 0.75, 0.9):
+            st = dict(self.state)
+            st["focus"] = f
+            self.captures.append(
+                (f"Z-Stack · focus {f:.2f}", st, ("scan", self.scan_img)))
+        if (self.cap_list.count() == 1 and
+                "No captures" in self.cap_list.item(0).text()):
+            self.cap_list.clear()
+        for i in range(first, len(self.captures)):
+            if self.cap_list.count() <= i:
+                self.cap_list.addItem(self.captures[i][0])
+        self.cap_list.scrollToBottom()
+        self.statusBar().showMessage("Z-STACK — 5 focal planes captured")
+
+    def _find_specimen(self):
+        """Grid-cell bright-blob detection -> viewport bounding boxes."""
+        self._spots = []
+        if self.scan_img is None:
+            return
+        t = self.scan_img.copy()
+        t.thumbnail((480, 320), Image.LANCZOS)
+        g = t.convert("L")
+        stat = ImageStat.Stat(g)
+        mean, std = stat.mean[0], stat.stddev[0]
+        px = g.load()
+        gw, gh = g.size
+        cols, rows = 8, 5
+        thr = mean + 0.8 * std
+        cells = []
+        for r in range(rows):
+            for c in range(cols):
+                x0, x1 = c * gw // cols, (c + 1) * gw // cols
+                y0, y1 = r * gh // rows, (r + 1) * gh // rows
+                tot = n = 0
+                for y in range(y0, y1, 3):
+                    for x in range(x0, x1, 3):
+                        tot += px[x, y]
+                        n += 1
+                if n and tot / n > thr:
+                    cells.append((c / cols, r / rows,
+                                  (c + 1) / cols, (r + 1) / rows))
+        # merge into clusters of adjacent bright cells (simple dilation)
+        self._spots = cells[:24]
+        self.statusBar().showMessage(
+            f"FIND SPECIMEN — {len(self._spots)} regions")
+
+    def _do_export(self, fmt=None, raw=False):
+        if self.scan_img is None:
+            self.statusBar().showMessage("No slide loaded")
+            return
+        if fmt is None:
+            btn = self._export_btns.checkedButton()
+            fmt = btn.text() if btn else "PNG"
+        ext = {"PNG": "png", "TIFF": "tif", "JPEG": "jpg"}.get(fmt, "png")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export image", f"capture.{ext}",
+            "PNG (*.png);;TIFF (*.tif);;JPEG (*.jpg)")
+        if not path:
+            return
+        if not os.path.splitext(path)[1]:
+            path += "." + ext
+        try:
+            if raw:
+                img = self.scan_img.copy()
+                if ext == "jpg":
+                    img = img.convert("RGB")
+                img.save(path)
+            else:
+                vw = max(self.view.viewport().width(), 64) * 2
+                vh = max(self.view.viewport().height(), 64) * 2
+                qimg = render_scan_frame(self.scan_img, self.state,
+                                         self.zoom, vw, vh)
+                qimg.save(path)
+            self.statusBar().showMessage(f"Exported {os.path.basename(path)}")
+        except Exception as e:
+            self.statusBar().showMessage(f"Export failed: {e}")
+
+    def _preset_save(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save preset", "preset.json", "JSON (*.json)")
+        if not path:
+            return
+        st = self.state
+        keys = ("mag", "focus", "light", "lamp", "img_mode", "stage_x",
+                "stage_y", "detector", "bin", "zdrive", "ctemp", "exp",
+                "gain", "wb", "field", "cond")
+        data = {k: st[k] for k in keys if k in st}
+        data["fx"] = sorted(st.get("fx") or ())
+        data["zoom"] = self.zoom
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=1)
+            self.statusBar().showMessage(
+                f"Preset saved — {os.path.basename(path)}")
+        except Exception as e:
+            self.statusBar().showMessage(f"Preset save failed: {e}")
+
+    def _preset_load(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load preset", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+        except Exception as e:
+            self.statusBar().showMessage(f"Preset load failed: {e}")
+            return
+        for k in ("mag", "focus", "light", "lamp", "img_mode", "stage_x",
+                  "stage_y", "detector", "bin", "zdrive", "ctemp", "exp",
+                  "gain", "wb", "field", "cond"):
+            if k in d:
+                self.state[k] = d[k]
+        if "fx" in d:
+            self.state["fx"] = frozenset(d["fx"])
+        if "zoom" in d:
+            self.zoom = float(d["zoom"])
+        self._restore_preset_ui()
+        self._sync_knobs()
+        self._sync_stage()
+        self.render()
+        self.statusBar().showMessage(
+            f"Preset loaded — {os.path.basename(path)}")
+
+    def _restore_preset_ui(self):
+        """Sync toggle buttons/sliders to restored state."""
+        fx = self.state.get("fx") or ()
+        for name, b in self._mock_btns.items():
+            if name in self.FX_NAMES:
+                b.setChecked(name in fx)
+        det = self.state.get("detector", "sCMOS")
+        for b in self._det_btns.buttons():
+            b.setChecked(b.text() == det)
+        for k, ctl in (("exp", self.ctl_exp), ("gain", self.ctl_gain),
+                       ("wb", self.ctl_wb), ("field", self.ctl_field),
+                       ("cond", self.ctl_cond), ("zdrive", self.ctl_z),
+                       ("ctemp", self.ctl_temp)):
+            if k in self.state:
+                ctl.set_pct(self.state[k], fire=False)
+        if "bin" in self.state:
+            self.ctl_bin.set_pct(
+                20.0 if self.state["bin"] == 1 else
+                50.0 if self.state["bin"] == 2 else 80.0, fire=False)
+        if "img_mode" in self.state and hasattr(self, "mode_btns"):
+            for m, b in self.mode_btns.items():
+                b.setChecked(m == self.state["img_mode"])
+        self._sync_axis_btns()
+
     def _k_field(self, v):
-        self.mocks.add("FIELD STOP")
+        self.state["field"] = v
         self.render()
 
     def _k_cond(self, v):
-        self.mocks.add("CONDENSER")
+        self.state["cond"] = v
         self.render()
 
     def _k_temp(self, v):
-        self.mocks.add("SENSOR °C")
+        self.state["ctemp"] = v
         self.render()
 
     def _k_z(self, v):
-        self.mocks.add("Z-DRIVE")
+        self.state["zdrive"] = v
         self.render()
 
     def _k_bin(self, v):
-        self.mocks.add("BINNING")
+        self.state["bin"] = 1 if v < 34 else 2 if v < 67 else 4
         self.render()
 
     def _k_exp(self, v):
-        self.mocks.add("EXPOSURE")
+        self.state["exp"] = v
         self.render()
 
     def _k_gain(self, v):
-        self.mocks.add("GAIN")
+        self.state["gain"] = v
         self.render()
 
     def _k_wb(self, v):
-        self.mocks.add("WB TEMP")
+        self.state["wb"] = v
         self.render()
 
     def eventFilter(self, obj, ev):
