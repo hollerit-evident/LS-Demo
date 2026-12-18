@@ -2120,8 +2120,8 @@ def _msg_handler(mode, _ctx, msg):
 
 
 def main():
-    app = QApplication(sys.argv)
     qInstallMessageHandler(_msg_handler)
+    app = QApplication(sys.argv)
     app.setStyle("Fusion")
     ScopeApp().show()
     sys.exit(app.exec())
