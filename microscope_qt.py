@@ -1401,6 +1401,14 @@ class ScopeApp(QMainWindow):
 
         lay.addWidget(self.left_extra)
         lay.addStretch(1)
+        self._spec_content = w
+        self._spec_lay = lay
+        self._spec_extra_lay = el
+        self._spec_sliders = [self.ctl_field, self.ctl_cond,
+                              self.ctl_temp, self.ctl_z, self.ctl_bin,
+                              self.sz_x, self.sz_y]
+        self._apply_spec_sizing(400)
+        w.installEventFilter(self)
         self.dock_spec = QDockWidget("Specimen", self)
         self.dock_spec.setObjectName("dock_spec")
         self.dock_spec.setWidget(self._scrolled(w))
@@ -1626,8 +1634,7 @@ class ScopeApp(QMainWindow):
         self._ex_lay, self._pf_lay = ex, pf
         self._tool_w = widest
         self._tools_content = w
-        self._apply_tool_sizing(400)
-        w.installEventFilter(self)
+        self._tools_lay = lay
 
         t = QLabel("CAMERA")
         t.setFont(F_SMALL)
@@ -1655,8 +1662,13 @@ class ScopeApp(QMainWindow):
             b.clicked.connect(lambda _=False, n=name: self._mock(f"DET {n}"))
             det.addWidget(b)
         self._det_btns = detg
+        self._det_btn_widgets = detg.buttons()
+        self._det_lay = det
+        self._tool_sliders = [self.ctl_exp, self.ctl_gain, self.ctl_wb]
         lay.addLayout(det)
         lay.addStretch(1)
+        self._apply_tool_sizing(400)
+        w.installEventFilter(self)
 
         self.dock_tools = QDockWidget("Tools", self)
         self.dock_tools.setObjectName("dock_tools")
@@ -1666,12 +1678,40 @@ class ScopeApp(QMainWindow):
                                     QDockWidget.DockWidgetClosable)
 
     def _apply_tool_sizing(self, width):
-        narrow = width < 300
-        pad = 14 if narrow else 30
+        narrow = width < 320
+        pad = 20 if narrow else 30
         for b in self._sz_btns:
             b.setFixedWidth(self._tool_w + pad)
         for l in (self._ex_lay, self._pf_lay):
-            l.setSpacing(3 if narrow else 6)
+            l.setSpacing(4 if narrow else 6)
+        # detector buttons: same uniform sizing as export/preset row
+        fm = QFontMetrics(F_SMALL)
+        dw = max(fm.horizontalAdvance(b.text())
+                 for b in self._det_btn_widgets)
+        for b in self._det_btn_widgets:
+            b.setFixedWidth(dw + pad)
+        self._det_lay.setSpacing(4 if narrow else 6)
+        self._tools_lay.setSpacing(2 if narrow else 4)
+        m = (6, 4, 6, 4) if narrow else (10, 8, 10, 8)
+        self._tools_lay.setContentsMargins(*m)
+        for s in self._tool_sliders:
+            self._compact_slider(s, narrow)
+
+    @staticmethod
+    def _compact_slider(s, narrow):
+        sz = 22 if narrow else 30
+        s.btn_minus.setFixedSize(sz, sz)
+        s.btn_plus.setFixedSize(sz, sz)
+        s.slider.setMinimumHeight(12 if narrow else 18)
+
+    def _apply_spec_sizing(self, width):
+        narrow = width < 300
+        self._spec_lay.setSpacing(2 if narrow else 4)
+        m = (6, 4, 6, 4) if narrow else (10, 8, 10, 8)
+        self._spec_lay.setContentsMargins(*m)
+        self._spec_extra_lay.setSpacing(2 if narrow else 4)
+        for s in self._spec_sliders:
+            self._compact_slider(s, narrow)
 
     # ------------------------------------------------------------- state
 
@@ -2134,11 +2174,15 @@ class ScopeApp(QMainWindow):
         self.render()
 
     def eventFilter(self, obj, ev):
-        if obj is self.hist and ev.type() == ev.Type.Resize:
+        if (obj is getattr(self, "hist", None)
+                and ev.type() == ev.Type.Resize):
             self._draw_hist()
         elif (obj is getattr(self, "_tools_content", None)
               and ev.type() == ev.Type.Resize):
             self._apply_tool_sizing(obj.width())
+        elif (obj is getattr(self, "_spec_content", None)
+              and ev.type() == ev.Type.Resize):
+            self._apply_spec_sizing(obj.width())
         return super().eventFilter(obj, ev)
 
     def _draw_hist(self):
