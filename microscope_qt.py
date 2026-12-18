@@ -104,6 +104,8 @@ F_MED = QFont("Segoe UI", 9, QFont.Bold)
 F_HEAD = QFont("Segoe UI", 10, QFont.Bold)
 F_MONO = QFont("Consolas", 9)
 
+SCAN_COLS, SCAN_ROWS = 8, 5   # mock scan-and-stitch tile grid
+
 
 def _find_logo(filename):
     path = M._find_asset(filename)
@@ -496,16 +498,38 @@ class Viewport(QGraphicsView):
             if st["mag"] == 100:
                 p.setPen(QColor("#d8a05a"))
                 p.drawText(10, 20, "100x — digital zoom")
-        # mock scan: image drops in top-down behind the scan line
-        if self._scan_fx >= 0:
-            y = self._scan_fx * h
-            if self.app.scan_img is not None and y < h:
-                p.fillRect(0, int(y), w, int(h - y), QColor(VIEW_BG))
-            p.setPen(QPen(QColor(ACCENT), 3))
-            p.drawLine(0, int(y), w, int(y))
-            p.fillRect(0, int(max(0, y - 14)), w,
-                       int(min(h, y + 14) - max(0, y - 14)),
+        # mock scan-and-stitch: tiles reveal row by row, L->R, T->B
+        if self._scan_fx >= 0 and self.app.scan_img is not None:
+            cols, rows = SCAN_COLS, SCAN_ROWS
+            total = cols * rows
+            pos = M.clamp(self._scan_fx, 0.0, 1.0) * total
+            tw, th = w / cols, h / rows
+            # darken everything not yet scanned
+            for r in range(rows):
+                y0 = r * th
+                for c in range(cols):
+                    reveal = M.clamp(pos - (r * cols + c), 0.0, 1.0)
+                    if reveal < 1.0:
+                        x0 = (c + reveal) * tw
+                        p.fillRect(int(x0), int(y0),
+                                   int((c + 1) * tw - x0) + 1,
+                                   int(th) + 1, QColor(VIEW_BG))
+            # stitch seams
+            p.setPen(QPen(QColor("#0b0e13"), 1))
+            for c in range(1, cols):
+                p.drawLine(int(c * tw), 0, int(c * tw), h)
+            for r in range(1, rows):
+                p.drawLine(0, int(r * th), w, int(r * th))
+            # glowing scan head at the leading edge
+            hi = min(int(pos), total - 1)
+            hr, hc = divmod(hi, cols)
+            frac = pos - int(pos) if int(pos) < total else 1.0
+            hx = (hc + frac) * tw
+            hy = hr * th
+            p.fillRect(int(hx) - 8, int(hy), 16, int(th),
                        QColor(ACCENT))
+            p.setPen(QPen(QColor(ACCENT), 2))
+            p.drawLine(int(hx), int(hy), int(hx), int(hy + th))
         p.end()
 
 
@@ -1510,7 +1534,7 @@ class ScopeApp(QMainWindow):
     def _scan_anim_tick(self):
         if self._scan_fx < 0:
             return
-        self._scan_fx += 0.04
+        self._scan_fx += 0.025
         if self._scan_fx >= 1.0:
             self._scan_fx = -1
             self.view.update()
