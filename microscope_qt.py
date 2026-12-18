@@ -13,7 +13,8 @@ import microscope as M          # shared constants/helpers (tk-free parts)
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps, ImageDraw
 from PIL.ImageQt import ImageQt
 
-from PySide6.QtCore import Qt, QTimer, QRectF, QPointF, Signal
+from PySide6.QtCore import (Qt, QTimer, QRectF, QPointF, Signal,
+                            qInstallMessageHandler)
 from PySide6.QtGui import (QImage, QPixmap, QPainter, QColor, QPen, QFont,
                            QMouseEvent, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
@@ -2015,11 +2016,11 @@ class ScopeApp(QMainWindow):
                 m["phase"] = "move"
                 m["t"] = 0.0
                 m["sx"], m["sy"] = tx, ty
-        # tile reveal only while acquiring; hide frame while moving
-        if m["phase"] == "dwell":
-            self._scan_fx = (i + m["t"]) / n
-        else:
-            self._scan_fx = 0.0
+        # tile reveal accumulates across the tour: completed positions
+        # stay revealed while the stage moves to the next one
+        self._scan_fx = min(
+            (m["i"] + (m["t"] if m["phase"] == "dwell" else 0.0)) / n,
+            0.999)
         m["tick"] = m.get("tick", 0) + 1
         self._sync_stage()
         self.render()
@@ -2110,8 +2111,17 @@ class ScopeApp(QMainWindow):
         self.statusBar().showMessage(msg)
 
 
+def _msg_handler(mode, _ctx, msg):
+    # Qt's ICC parser complains about description tags in embedded
+    # profiles; the images render fine, so drop that one warning.
+    if "fromIccProfile" in msg:
+        return
+    sys.stderr.write(msg + "\n")
+
+
 def main():
     app = QApplication(sys.argv)
+    qInstallMessageHandler(_msg_handler)
     app.setStyle("Fusion")
     ScopeApp().show()
     sys.exit(app.exec())
