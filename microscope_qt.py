@@ -1438,8 +1438,8 @@ class ScopeApp(QMainWindow):
         # pro console
         self.console_w = QWidget()
         cl = QHBoxLayout(self.console_w)
-        cl.setContentsMargins(12, 8, 12, 8)
-        cl.setSpacing(16)
+        cl.setContentsMargins(10, 6, 10, 6)
+        cl.setSpacing(12)
         # objective turret
         tur = QVBoxLayout()
         tl = QLabel("OBJECTIVES")
@@ -1486,7 +1486,7 @@ class ScopeApp(QMainWindow):
 
         # sliders
         kn = QHBoxLayout()
-        kn.setSpacing(18)
+        kn.setSpacing(10)
         self.ctl_light = SliderCtl("LIGHT", self._k_light, pct_max=200)
         self.ctl_coarse = SliderCtl("COARSE", self._k_coarse)
         self.ctl_fine = SliderCtl("FINE", self._k_fine, pct_max=200)
@@ -1496,6 +1496,7 @@ class ScopeApp(QMainWindow):
                                unit="px", signed=True)
         for c in (self.ctl_light, self.ctl_coarse, self.ctl_fine,
                   self.ctl_x, self.ctl_y):
+            c.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             kn.addWidget(c, 1)
         cl.addLayout(kn, 1)
 
@@ -1550,6 +1551,10 @@ class ScopeApp(QMainWindow):
         b.setFixedHeight(40)
         b.clicked.connect(lambda: self._set_ui("pro"))
         sbl.addWidget(b, 1)
+        for i in range(sbl.count()):
+            sb = sbl.itemAt(i).widget()
+            if sb is not None:
+                sb.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.ctrl_lay.addWidget(self.simple_bar_w)
 
         self.dock_ctrl = QDockWidget("Controls", self)
