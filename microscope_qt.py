@@ -54,7 +54,8 @@ QPushButton {{ background: {BTN}; color: {FG}; border: none;
     border-radius: 7px; padding: 6px 12px; font-weight: 600; }}
 QPushButton:hover {{ background: {ACCENT_HOVER}; }}
 QPushButton:pressed {{ background: {ACCENT}; color: {ON_ACCENT}; }}
-QPushButton:checked {{ background: {ACCENT_DIM}; color: #eaf2fb; }}
+QPushButton:checked {{ background: {ACCENT_HOVER}; color: white;
+    border: 1px solid {ACCENT}; }}
 QPushButton:disabled {{ color: {FAINT}; background: {BTN3}; }}
 QPushButton#primary {{ background: {ACCENT}; color: {ON_ACCENT}; }}
 QPushButton#primary:hover {{ background: {ACCENT_HOVER}; }}
@@ -751,6 +752,7 @@ class ScopeApp(QMainWindow):
     # ------------------------------------------------------------- build
 
     def _build(self):
+        self._mock_btns = {}
         # ---- central widget: header + viewport ----
         central = QWidget()
         central.setStyleSheet(f"background: {BG};")
@@ -817,6 +819,17 @@ class ScopeApp(QMainWindow):
         self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_ctrl)
         self.resizeDocks([self.dock_spec], [320], Qt.Horizontal)
         self.resizeDocks([self.dock_ctrl], [170], Qt.Vertical)
+
+        # pro defaults: a few tools pre-enabled
+        for name in ("PEAKING", "GRID", "SCALIBAR"):
+            b = self._mock_btns.get(name)
+            if b is not None:
+                b.setChecked(True)
+                self.mocks.add(name)
+        if self._det_btns.buttons():
+            self._det_btns.buttons()[0].setChecked(True)   # sCMOS
+        if self._export_btns.buttons():
+            self._export_btns.buttons()[0].setChecked(True)  # PNG
 
     # -- scroll-area helper ----------------------------------------------
     def _scrolled(self, widget):
@@ -988,6 +1001,7 @@ class ScopeApp(QMainWindow):
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
             adv.addWidget(b, i // 4, i % 4)
+            self._mock_btns[name] = b
         el.addLayout(adv)
 
         t = QLabel("More Tools")
@@ -1008,6 +1022,7 @@ class ScopeApp(QMainWindow):
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
             ext.addWidget(b, i // 4, i % 4)
+            self._mock_btns[name] = b
         el.addLayout(ext)
 
         t = QLabel("AI & Cloud")
@@ -1030,11 +1045,12 @@ class ScopeApp(QMainWindow):
                 f" font-size: 8pt; font-weight: 600; }}"
                 f"QPushButton:hover {{ background: {ACCENT_HOVER};"
                 f" color: white; }}"
-                f"QPushButton:checked {{ background: {ACCENT_DIM};"
-                f" color: white; }}")
+                f"QPushButton:checked {{ background: {ACCENT_HOVER};"
+                f" color: white; border: 1px solid {ACCENT}; }}")
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, n=name: self._mock(n))
             ai.addWidget(b, i // 4, i % 4)
+            self._mock_btns[name] = b
         el.addLayout(ai)
 
         t = QLabel("Illumination & Stage")
@@ -1229,12 +1245,17 @@ class ScopeApp(QMainWindow):
         t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
         lay.addWidget(t)
         ex = QHBoxLayout()
+        exg = QButtonGroup(self)
+        exg.setExclusive(True)
         for fmt in ("PNG", "TIFF", "JPEG"):
             b = QPushButton(fmt)
             b.setObjectName("quiet")
             b.setFont(F_SMALL)
+            b.setCheckable(True)
+            exg.addButton(b)
             b.clicked.connect(lambda _=False, f=fmt: self._mock(f"EXPORT {f}"))
             ex.addWidget(b)
+        self._export_btns = exg
         lay.addLayout(ex)
 
         t = QLabel("Presets")
@@ -1247,6 +1268,7 @@ class ScopeApp(QMainWindow):
             b = QPushButton(txt)
             b.setObjectName("quiet")
             b.setFont(F_SMALL)
+            b.setCheckable(True)
             b.clicked.connect(lambda _=False, nn=n: self._mock(nn))
             pf.addWidget(b)
         lay.addLayout(pf)
@@ -1266,12 +1288,17 @@ class ScopeApp(QMainWindow):
         t.setStyleSheet(f"color: {DIM}; font-weight: 600;")
         lay.addWidget(t)
         det = QHBoxLayout()
+        detg = QButtonGroup(self)
+        detg.setExclusive(True)
         for name in ("sCMOS", "CCD", "EMCCD", "PMT"):
             b = QPushButton(name)
             b.setObjectName("quiet")
             b.setFont(F_SMALL)
+            b.setCheckable(True)
+            detg.addButton(b)
             b.clicked.connect(lambda _=False, n=name: self._mock(f"DET {n}"))
             det.addWidget(b)
+        self._det_btns = detg
         lay.addLayout(det)
         lay.addStretch(1)
 
