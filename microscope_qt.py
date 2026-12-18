@@ -210,6 +210,7 @@ def render_scan_frame(img, st, zoom, w, h):
     if db > 0.03:
         region = region.filter(ImageFilter.GaussianBlur(db * 9.0))
 
+    region.info.pop("icc_profile", None)
     qimg = ImageQt(region).convertToFormat(QImage.Format_RGB32)
     return qimg.copy()
 
@@ -968,6 +969,7 @@ class ScopeApp(QMainWindow):
         self._scan_path = path
         img = Image.open(path)
         img.load()
+        img.info.pop("icc_profile", None)   # Qt can't parse it
         if img.mode not in ("RGB", "L"):
             img = img.convert("RGB")
         img.thumbnail((2560, 2560), Image.LANCZOS)
@@ -2016,9 +2018,11 @@ class ScopeApp(QMainWindow):
                 m["phase"] = "move"
                 m["t"] = 0.0
                 m["sx"], m["sy"] = tx, ty
-        # drive the tile scan-and-stitch reveal across the tour
-        self._scan_fx = min((i + (1.0 if m["phase"] == "dwell"
-                                  else m["t"])) / n, 0.999)
+        # tile reveal only while acquiring; hide frame while moving
+        if m["phase"] == "dwell":
+            self._scan_fx = (i + m["t"]) / n
+        else:
+            self._scan_fx = 0.0
         m["tick"] = m.get("tick", 0) + 1
         self._sync_stage()
         self.render()
